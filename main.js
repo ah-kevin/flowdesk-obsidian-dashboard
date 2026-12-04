@@ -1348,6 +1348,7 @@ function shellQuote(value) {
 
 // src/tasknotes-read.ts
 var isRecord = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
+var taskNotesUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 async function readTaskDetails({ taskPath, apiUrl, auth, signal, transport }) {
   const fail = (message, code2 = "tasknotes_read_invalid") => {
     throw Object.assign(new Error(formatTaskNotesAuthError(message, auth.token)), { code: code2 });
@@ -1386,8 +1387,10 @@ async function readTaskDetails({ taskPath, apiUrl, auth, signal, transport }) {
   if (isRecord(value) && value.success === false) return fail(`TaskNotes API error: ${typeof value.error === "string" ? value.error : "\u8BFB\u53D6\u5931\u8D25"}`);
   if (isRecord(value) && "data" in value) value = value.data;
   if (!isRecord(value)) return fail("TaskNotes \u539F\u6587\u54CD\u5E94\u7F3A\u5C11 Task \u5BF9\u8C61");
-  const identities = [value.id, value.path].filter((x) => x !== void 0);
-  if (!identities.length || identities.some((x) => typeof x !== "string" || x !== taskPath)) return fail("TaskNotes \u539F\u6587\u8EAB\u4EFD\u4E0D\u5339\u914D\u6216\u7F3A\u5931");
+  const { id, path: path9 } = value;
+  const pathMatches = path9 === void 0 ? id === taskPath : path9 === taskPath;
+  const idMatches = id === void 0 || id === taskPath || typeof id === "string" && taskNotesUuid.test(id);
+  if (!pathMatches || !idMatches) return fail("TaskNotes \u539F\u6587\u8EAB\u4EFD\u4E0D\u5339\u914D\u6216\u7F3A\u5931");
   if (typeof value.details !== "string") return fail("TaskNotes \u539F\u6587 details \u5FC5\u987B\u662F\u5B57\u7B26\u4E32");
   return { id: taskPath, details: value.details, ...value.contexts === void 0 ? {} : { contexts: Array.isArray(value.contexts) && value.contexts.every((x) => typeof x === "string") ? value.contexts : null }, source: { kind: "tasknotes-api", taskId: taskPath, readAt: (/* @__PURE__ */ new Date()).toISOString() } };
 }

@@ -10,6 +10,7 @@ export type TaskNotesReadTransport = (request: {
   url: string; headers: Record<string, string>; signal: AbortSignal;
 }) => Promise<TaskNotesReadResponse>;
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
+const taskNotesUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function readTaskDetails({taskPath,apiUrl,auth,signal,transport}: {
   taskPath: string; apiUrl: string; auth: TaskNotesAuth; signal: AbortSignal; transport: TaskNotesReadTransport;
 }): Promise<TaskDetailsRead> {
@@ -44,8 +45,10 @@ export async function readTaskDetails({taskPath,apiUrl,auth,signal,transport}: {
   if (isRecord(value) && value.success === false) return fail(`TaskNotes API error: ${typeof value.error === "string" ? value.error : "读取失败"}`);
   if (isRecord(value) && "data" in value) value = value.data;
   if (!isRecord(value)) return fail("TaskNotes 原文响应缺少 Task 对象");
-  const identities = [value.id, value.path].filter(x => x !== undefined);
-  if (!identities.length || identities.some(x => typeof x !== "string" || x !== taskPath)) return fail("TaskNotes 原文身份不匹配或缺失");
+  const {id, path} = value;
+  const pathMatches = path === undefined ? id === taskPath : path === taskPath;
+  const idMatches = id === undefined || id === taskPath || (typeof id === "string" && taskNotesUuid.test(id));
+  if (!pathMatches || !idMatches) return fail("TaskNotes 原文身份不匹配或缺失");
   if (typeof value.details !== "string") return fail("TaskNotes 原文 details 必须是字符串");
   return { id: taskPath, details: value.details, ...(value.contexts === undefined ? {} : {contexts:Array.isArray(value.contexts) && value.contexts.every(x => typeof x === "string") ? value.contexts as string[] : null}), source: { kind: "tasknotes-api", taskId: taskPath, readAt: new Date().toISOString() } };
 }
