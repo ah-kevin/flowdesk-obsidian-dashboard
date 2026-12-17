@@ -124,6 +124,8 @@ Core 的 Task / Case Progress 写入北京时间 `YYYY-MM-DD HH:mm`，Dashboard 
 
 packages/dashboard-ui 是 Dashboard-owned 的只读展示包，供 Obsidian 与 Codex 会话面板消费；原 src 入口保留兼容导出。纯模型可在 Node 使用，浏览器组件使用标准 DOM，宿主注入 Markdown、主题和资料导航。Obsidian 保留原导航；Codex 概览优先，资料先支持查看与复制引用。
 
+`renderMemoryPanel(container, data, actions)` 可在两种宿主中渲染会话上下文、长期记忆目录与单项正文。宿主提供只读投影、单项读取、返回与剪贴板入口；共享组件负责搜索、加载状态展示和复制文本。
+
 npm run build 同时生成共享包模型、浏览器 runtime、声明和 SHA-256 元数据。node scripts/package-dashboard-ui.mjs 生成本机候选 tarball、校验文件及 dashboard-ui-lock.json；状态 source-candidate 不表示已经发布。FlowDesk-Plugin 固定这份归档及每项运行资产摘要，构建时校验实际消费的内容。
 
 ## TaskNotes 鉴权配置
@@ -351,8 +353,7 @@ Dashboard 已退出主动人工 review：没有复核 Modal、reviewed 标签 PA
   child 的对应 heading。`task_id`、path、预期形态等机器字段位于完整技术详情中。
 - 同一任务刷新失败时可继续查看上次成功 snapshot，但顶部标记“旧数据”并显示失败原因；
   切换任务或切到非 TaskNotes 文件会立即清空旧 snapshot。
-- 如果顶层 `source_task_id` 与请求任务不一致，该结果会被拒绝展示，并同时显示请求路径与
-  返回路径。
+- 请求与返回的任务路径不一致时，拒绝展示并列出两条路径。若 Core 保留请求路径但明确报告当前 Task 身份冲突，清空旧快照并提示冲突。
 - schema 缺失或不为 3 时返回 `unsupported_snapshot_schema`；model marker 缺失或不匹配时
   返回 `unsupported_snapshot_model`。两者都不提供旧版降级展示。
 

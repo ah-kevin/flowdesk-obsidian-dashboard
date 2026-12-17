@@ -490,7 +490,7 @@ function collectObservedTaskPaths(currentTaskPath, snapshot) {
   return paths;
 }
 function validateSnapshotEnvelope(value, requestedTaskPath) {
-  var _a;
+  var _a, _b;
   const snapshot = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
   const schemaVersion = snapshot.snapshot_schema_version;
   if (schemaVersion !== 3 && schemaVersion !== 4) {
@@ -504,6 +504,9 @@ function validateSnapshotEnvelope(value, requestedTaskPath) {
     return `Snapshot source identity \u4E0D\u5339\u914D\uFF1A\u8BF7\u6C42 ${requestedTaskPath}\uFF0C\u8FD4\u56DE ${formatEnvelopeValue(sourceTaskId)}\u3002`;
   }
   if (schemaVersion === 4) {
+    if (((_b = snapshot.observation) == null ? void 0 : _b.source_identity_match) === false && Array.isArray(snapshot.diagnostics) && snapshot.diagnostics.some((diagnostic) => (diagnostic == null ? void 0 : diagnostic.code) === "source_identity_mismatch")) {
+      return `Snapshot source identity \u4E0D\u5339\u914D\uFF0CTaskNotes \u8FD4\u56DE\u7684\u8EAB\u4EFD\u4E0E\u8BF7\u6C42 ${requestedTaskPath} \u51B2\u7A81\u3002`;
+    }
     const protocol = snapshot.protocol;
     const v4ProtocolValid = (protocol == null ? void 0 : protocol.producer_protocol_version) === 4 && protocol.task_contract_schema === "flowdesk.task-contract/4" && protocol.evidence_contract_schema === "flowdesk.evidence-contract/1" && protocol.evidence_record_schema === "flowdesk.evidence-record/1" && protocol.review_record_schema === "flowdesk.review-record/1";
     const legacyProtocolValid = (protocol == null ? void 0 : protocol.producer_protocol_version) === 4 && protocol.task_contract_schema === "legacy_v3" && protocol.evidence_contract_schema === null && protocol.evidence_record_schema === null && protocol.review_record_schema === null && protocol.legacy_policy === "explicit_legacy_v3";
@@ -1587,6 +1590,14 @@ function readProgressTime(display, content) {
   if (!match || beijingProgressTime(match[1]) !== display) return null;
   return { timestamp: match[1], content: (_a = match[2]) != null ? _a : "" };
 }
+function displayTimedHeading(heading2) {
+  const match = /^(.+) \((.+)\)$/.exec(heading2);
+  if (!match) return heading2;
+  const metadata = /^`([^`]+)` (<!-- flowdesk\.progress-time\/1 [^ ]+ -->)$/.exec(match[2]);
+  if (metadata) return readProgressTime(metadata[1], metadata[2]) ? `${match[1]} (${metadata[1]})` : heading2;
+  const display = beijingProgressTime(match[2]);
+  return display === null ? heading2 : `${match[1]} (${display})`;
+}
 
 // packages/dashboard-ui/src/task-current-progress.ts
 var unknown = (gap) => ({ status: "unknown", progress: null, next: null, timestamp: null, source: null, gaps: [gap] });
@@ -1952,7 +1963,7 @@ function bindProgressDisclosure(details, summary, recent, full, count, options) 
 }
 
 // packages/dashboard-ui/src/task-content-renderer.ts
-var recordTitle = (heading2) => heading2.replace(/^Execution Result/, "\u6267\u884C\u7ED3\u679C").replace(/^Verification Result/, "\u9A8C\u8BC1\u7ED3\u679C").replace(/^Delivery Record/, "\u4EA4\u4ED8\u8BB0\u5F55");
+var recordTitle = (heading2) => displayTimedHeading(heading2).replace(/^Execution Result/, "\u6267\u884C\u7ED3\u679C").replace(/^Verification Result/, "\u9A8C\u8BC1\u7ED3\u679C").replace(/^Delivery Record/, "\u4EA4\u4ED8\u8BB0\u5F55");
 var TaskContentRenderer = class {
   constructor(dependencies) {
     this.dependencies = dependencies;
@@ -1968,7 +1979,7 @@ var TaskContentRenderer = class {
       if (!this.dependencies.showSourceActions)
         return;
       const row = fdCreateDiv(parent, { cls: "flowdesk-source-actions" });
-      const button = fdCreateEl(row, "button", { cls: "flowdesk-content-source", text: "\u5728\u539F\u6587\u67E5\u770B", attr: { "aria-label": `${section2.source ? "\u6253\u5F00\u8FD9\u4E00\u6761\u539F\u6587" : "\u6253\u5F00\u4EFB\u52A1\u539F\u6587"}\uFF1A${section2.heading}` } });
+      const button = fdCreateEl(row, "button", { cls: "flowdesk-content-source", text: "\u5728\u539F\u6587\u67E5\u770B", attr: { "aria-label": `${section2.source ? "\u6253\u5F00\u8FD9\u4E00\u6761\u539F\u6587" : "\u6253\u5F00\u4EFB\u52A1\u539F\u6587"}\uFF1A${displayTimedHeading(section2.heading)}` } });
       button.addEventListener("click", (event) => {
         void this.dependencies.openSource(content.taskId, section2, event);
       });
@@ -1976,7 +1987,7 @@ var TaskContentRenderer = class {
         const details = fdCreateEl(row, "details", { cls: "flowdesk-source-details", attr: { "data-disclosure-key": `source:${section2.heading}:${(_a2 = section2.source.line_start) != null ? _a2 : "unknown"}` } });
         fdCreateEl(details, "summary", { text: "\u6765\u6E90" });
         const line = section2.source.line_start, reliable = typeof line === "number" && Number.isInteger(line) && line > 0;
-        fdCreateDiv(details, { cls: "flowdesk-muted", text: `${(_b2 = section2.source.section) != null ? _b2 : section2.heading}${reliable ? ` \xB7 API details \u7B2C ${line} \u884C` : " \xB7 API details \u884C\u4F4D\u7F6E\u672A\u77E5"}` });
+        fdCreateDiv(details, { cls: "flowdesk-muted", text: `${displayTimedHeading((_b2 = section2.source.section) != null ? _b2 : section2.heading)}${reliable ? ` \xB7 API details \u7B2C ${line} \u884C` : " \xB7 API details \u884C\u4F4D\u7F6E\u672A\u77E5"}` });
       }
     };
     const disclosure = (parent, title, key, cls = "flowdesk-contract-item-details") => {

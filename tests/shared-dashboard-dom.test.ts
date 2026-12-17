@@ -84,3 +84,142 @@ test("readonly error and loading views never render an old supplied body",()=>{
  }
  assert.deepEqual(markdown,[]);
 });
+
+const memoryEntry = {
+  ref: "a".repeat(64),
+  scope: "user",
+  type: "feedback",
+  title: "界面偏好",
+  source: "user/界面.md",
+  description: "窄侧栏",
+  policy: "scenario",
+  status: "catalog",
+} as const;
+const memoryData = {
+  schema: "association-memory/1",
+  view: "memory",
+  state: "available",
+  project: "Dashboard",
+  observedAt: "2026-12-17T02:00:00Z",
+  entries: [memoryEntry],
+  diagnostics: [],
+} as const;
+const memoryActions = { copy() {}, renderMarkdown: async () => {} };
+const memoryContainer = (element: NativeElement) => element as unknown as HTMLElement;
+
+test("memory list switches scope and filters only directory information", async () => {
+  const root = new NativeElement();
+  const refs: string[] = [];
+  shared.renderMemoryPanel(memoryContainer(root), {
+    ...memoryData,
+    entries: [
+      memoryEntry,
+      { ...memoryEntry, ref: "b".repeat(64), title: "首载规则", policy: "core" },
+      { ...memoryEntry, ref: "", title: "旧偏好", status: "changed" },
+      { ...memoryEntry, ref: "c".repeat(64), scope: "project", type: "project", title: "Context", policy: "required" },
+    ],
+  }, { ...memoryActions, open: ref => refs.push(ref) });
+
+  assert.match(root.textContent, /偏好与反馈/);
+  assert.doesNotMatch(root.textContent, /Context/);
+  assert.equal(root.findByClass("flowdesk-memory-entry-open").length, 2);
+  assert.deepEqual(refs, []);
+
+  const filter = root.querySelectorAll("select")[0] as TestElement & { value: string };
+  filter.value = "core";
+  filter.dispatchEvent(new Event("change"));
+  assert.deepEqual(root.findByClass("flowdesk-memory-entry-open").map(button => button.textContent), ["首载规则"]);
+  filter.value = "";
+  filter.dispatchEvent(new Event("change"));
+
+  const search = root.querySelectorAll("input")[0] as TestElement & { value: string };
+  search.value = "窄侧栏";
+  search.dispatchEvent(new Event("input"));
+  assert.match(root.textContent, /界面偏好/);
+  search.value = "无结果";
+  search.dispatchEvent(new Event("input"));
+  assert.match(root.textContent, /没有匹配的记忆/);
+  search.value = "";
+  search.dispatchEvent(new Event("input"));
+  await root.querySelectorAll("button").find(button => button.textContent === "项目")!.click();
+  assert.doesNotMatch(root.textContent, /界面偏好/);
+  await root.findByClass("flowdesk-memory-entry-open")[0].click();
+  assert.deepEqual(refs, ["c".repeat(64)]);
+});
+
+test("memory detail renders only a matching body and keeps a way back after an unavailable read", async () => {
+  const root = new NativeElement();
+  const copied: string[] = [];
+  const bodies: string[] = [];
+  let back = 0;
+  const actions = {
+    back: () => back++,
+    copy: (text: string) => copied.push(text),
+    renderMarkdown: async (text: string, element: HTMLElement) => {
+      bodies.push(text);
+      element.textContent = text;
+    },
+  };
+  const detail = { ref: memoryEntry.ref, content: "原始正文" };
+  const click = async (label: string) => root.querySelectorAll("button").find(button => button.textContent === label)!.click();
+  shared.renderMemoryPanel(memoryContainer(root), { ...memoryData, detail }, actions);
+  assert.deepEqual(bodies, [detail.content]);
+  assert.match(root.textContent, /原始正文/);
+  await click("复制引用");
+  await click("复制修改指令");
+  assert.equal(copied[0], memoryEntry.source);
+  assert.match(copied[1], /请修改个人记忆中的「界面偏好」/);
+
+  shared.renderMemoryPanel(memoryContainer(root), {
+    ...memoryData, state: "unavailable", entries: [], detail, diagnostics: ["目录已刷新"],
+  }, actions);
+  assert.doesNotMatch(root.textContent, /原始正文|复制修改指令/);
+  assert.match(root.textContent, /目录已刷新/);
+  await click("返回记忆列表");
+  assert.equal(back, 1);
+
+  shared.renderMemoryPanel(memoryContainer(root), { ...memoryData, detail: { ...detail, ref: "b".repeat(64) } }, actions);
+  assert.doesNotMatch(root.textContent, /原始正文/);
+  assert.deepEqual(bodies, [detail.content]);
+});
+
+test("context shows distinct load states, opens a chosen entry and leaves unavailable details", async () => {
+  const root = new NativeElement();
+  const refs: string[] = [];
+  let wentBack = false;
+  const statuses = ["prepared", "confirmed", "catalog", "selected", "changed", "incomplete", "unknown"] as const;
+  const expected = ["已准备", "会话确认读取", "仅目录", "已补读", "来源已更新", "不完整", "未确认"];
+  shared.renderMemoryPanel(memoryContainer(root), {
+    ...memoryData,
+    view: "context",
+    role: "worker",
+    updatedAt: "2026-12-17T01:00:00Z",
+    entries: statuses.map(status => ({ ...memoryEntry, status })),
+    events: [
+      { kind: "select", at: memoryData.observedAt, bytes: 85, count: 1 },
+      { kind: "preload", at: memoryData.observedAt, bytes: 101, count: 3 },
+    ],
+    diagnostics: ["有一条来源未确认"],
+  }, {
+    copy: () => assert.fail("unexpected clipboard use"),
+    renderMarkdown: async () => assert.fail("unexpected memory body"),
+    open: ref => refs.push(ref),
+  });
+  for (const label of expected) assert.ok(root.textContent.includes(label));
+  assert.match(root.textContent, /Dashboard.*Worker.*最近加载记录.*查阅时间/);
+  assert.match(root.textContent, /补读返回 · 1 项 · 85 字节/);
+  assert.match(root.textContent, /为 Worker 准备 · 3 项 · 101 字节/);
+  assert.match(root.textContent, /有一条来源未确认/);
+  assert.equal(root.querySelectorAll("details").length, 2);
+  assert.deepEqual(refs, []);
+  await root.findByClass("flowdesk-memory-entry-open")[0].click();
+  assert.deepEqual(refs, [memoryEntry.ref]);
+
+  shared.renderMemoryPanel(memoryContainer(root), {
+    ...memoryData, view: "context", state: "unavailable", entries: [],
+  }, { ...memoryActions, back: () => { wentBack = true; } });
+  const back = root.findByClass("flowdesk-memory-detail-back")[0];
+  assert.equal(back.textContent, "返回上下文");
+  await back.click();
+  assert.equal(wentBack, true);
+});

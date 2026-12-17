@@ -2586,3 +2586,186 @@ body .flowdesk-dashboard-settings .setting-item-control input:not([type="checkbo
 .flowdesk-body-content pre { font: .9em/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flowdesk-body-content code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .flowdesk-body-content table { display: block; width: 100%; overflow-x: auto; border-collapse: collapse; }
+
+/* Shared read-only context and memory views */
+.flowdesk-memory-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+}
+
+.flowdesk-memory-panel h2,
+.flowdesk-memory-panel h3,
+.flowdesk-memory-panel p {
+  margin: 0;
+}
+
+.flowdesk-memory-panel h2 {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.flowdesk-memory-panel h3 {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.flowdesk-memory-card {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  border: 1px solid var(--fd-border, var(--background-modifier-border));
+  border-radius: 8px;
+  background: var(--background-primary-alt, var(--background-primary));
+  padding: 10px;
+}
+
+.flowdesk-memory-toolbar,
+.flowdesk-memory-actions,
+.flowdesk-memory-statuses {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.flowdesk-memory-panel button,
+.flowdesk-memory-panel input[type="search"],
+.flowdesk-memory-panel select {
+  box-sizing: border-box;
+  min-height: 28px;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--fd-border, var(--background-modifier-border));
+  border-radius: 6px;
+  background: var(--interactive-normal, var(--background-primary));
+  color: var(--text-normal);
+  box-shadow: none;
+  font: inherit;
+  line-height: 1.4;
+  padding: 4px 8px;
+}
+
+.flowdesk-memory-panel button {
+  white-space: normal;
+  cursor: pointer;
+}
+
+.flowdesk-memory-panel button:hover:not(:disabled) {
+  background: var(--interactive-hover, var(--background-secondary));
+}
+
+.flowdesk-memory-panel button[aria-pressed="true"] {
+  border-color: var(--interactive-accent);
+  color: var(--text-accent);
+}
+
+.flowdesk-memory-panel button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.flowdesk-memory-panel :is(input, select, button, summary):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.flowdesk-memory-panel input[type="search"] {
+  flex: 1 1 130px;
+  min-width: 0;
+  background: var(--background-primary);
+}
+
+.flowdesk-memory-meta,
+.flowdesk-memory-empty,
+.flowdesk-memory-description,
+.flowdesk-memory-statuses,
+.flowdesk-memory-group > h3 {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.flowdesk-memory-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 9px;
+  margin: 0;
+}
+
+.flowdesk-memory-meta dd {
+  margin: 0;
+  color: var(--text-normal);
+}
+
+.flowdesk-memory-statuses > span {
+  border-radius: 4px;
+  background: var(--background-secondary);
+  padding: 2px 6px;
+}
+
+.flowdesk-memory-panel details > summary {
+  cursor: pointer;
+}
+
+.flowdesk-memory-panel details[open] > summary {
+  margin-bottom: 6px;
+}
+
+.flowdesk-memory-panel details > ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.flowdesk-memory-list,
+.flowdesk-memory-group {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.flowdesk-memory-list {
+  gap: 12px;
+}
+
+.flowdesk-memory-entry {
+  border-top: 1px solid var(--fd-border, var(--background-modifier-border));
+  padding-top: 6px;
+}
+
+.flowdesk-memory-panel .flowdesk-memory-entry-open {
+  display: block;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+  padding-inline: 4px;
+}
+
+.flowdesk-memory-entry-open::after {
+  color: var(--text-muted);
+  content: " ›";
+}
+
+.flowdesk-memory-entry-title {
+  padding: 4px;
+  font-weight: 600;
+}
+
+.flowdesk-memory-entry .flowdesk-memory-meta,
+.flowdesk-memory-entry .flowdesk-memory-description {
+  padding-inline: 4px;
+}
+
+.flowdesk-memory-panel .flowdesk-memory-entry-body {
+  margin: 0;
+  padding-top: 8px;
+}
+
+.flowdesk-memory-plain-body {
+  white-space: pre-wrap;
+}

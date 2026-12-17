@@ -326,9 +326,14 @@ test("schema 4 envelope 严格校验 source identity 与完整 protocol", () => 
     },
   };
   assert.equal(validateSnapshotEnvelope(valid, "Tasks/A.md"), null);
+  const failedObservation = { ...valid, observation: { source_identity_match: false } };
+  assert.equal(validateSnapshotEnvelope({
+    ...failedObservation, diagnostics: [{ code: "current_task_observation_failed" }],
+  }, "Tasks/A.md"), null);
 
   for (const snapshot of [
     { ...valid, source: { task_id: "Tasks/B.md" } },
+    { ...failedObservation, diagnostics: [{ code: "source_identity_mismatch" }] },
     { ...valid, source_task_id: "Tasks/A.md", source: {} },
     { ...valid, protocol: { ...valid.protocol, producer_protocol_version: 3 } },
     { ...valid, protocol: { ...valid.protocol, review_record_schema: undefined } },

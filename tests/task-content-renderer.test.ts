@@ -193,3 +193,17 @@ test("unrecognized or truncated Progress stays complete in original reading inst
     assert.ok(rendered.includes(text));assert.equal(root.findByClass("flowdesk-log-recent").length,0);
   }
 });
+
+
+test("record headings show Beijing time without exposing valid metadata or mutating sources",()=>{
+  const raw="2026-10-24T23:32:35.123456-03:00";
+  const timed="Execution Result (`2026-10-25 10:32` <!-- flowdesk.progress-time/1 "+raw+" -->)";
+  for(const [heading,expected] of [[timed,"执行结果 (2026-10-25 10:32)"],["Verification Result ("+raw+")","验证结果 (2026-10-25 10:32)"],[timed.replace("10:32","10:33"),timed.replace("Execution Result","执行结果").replace("10:32","10:33")]]) {
+    const row={heading,level:2,text:"完整结果",source:{section:heading,line_start:10,line_end:12}};
+    const content=readingContent([],{execution:[row],verification:[],delivery:[]});
+    const before=JSON.stringify(content),root=renderReadingContent(content);
+    const entry=root.findByClass("flowdesk-process-entry")[0];
+    assert.equal(entry.children[0].textContent,expected);
+    assert.equal(JSON.stringify(content),before);
+  }
+});

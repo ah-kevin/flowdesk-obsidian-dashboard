@@ -22,6 +22,8 @@ interface SnapshotEnvelope {
   snapshot_model?: unknown;
   source_task_id?: unknown;
   source?: { task_id?: unknown };
+  observation?: { source_identity_match?: unknown };
+  diagnostics?: ReadonlyArray<{ code?: unknown }>;
   protocol?: {
     producer_protocol_version?: unknown;
     task_contract_schema?: unknown;
@@ -171,6 +173,14 @@ export function validateSnapshotEnvelope(
     return `Snapshot source identity 不匹配：请求 ${requestedTaskPath}，返回 ${formatEnvelopeValue(sourceTaskId)}。`;
   }
   if (schemaVersion === 4) {
+    // Core retains the requested path when TaskNotes returns a conflicting id/path pair.
+    if (
+      snapshot.observation?.source_identity_match === false &&
+      Array.isArray(snapshot.diagnostics) &&
+      snapshot.diagnostics.some(diagnostic => diagnostic?.code === "source_identity_mismatch")
+    ) {
+      return `Snapshot source identity 不匹配，TaskNotes 返回的身份与请求 ${requestedTaskPath} 冲突。`;
+    }
     // 判定层拆除后 producer 不再产 legacy_policy，因此它只作为显式 legacy 路径的
     // 附加标记，不能作为标准 v4 protocol 的必要条件——否则任何 v4 任务都打不开。
     // 本判定必须与 snapshot-model.ts 的 normalizeProtocol 语义保持一致。

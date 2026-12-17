@@ -13,3 +13,13 @@ export function readProgressTime(display:string,content:string):{timestamp:strin
   if(!match||beijingProgressTime(match[1])!==display)return null;
   return {timestamp:match[1],content:match[2]??""};
 }
+
+/** Display lifecycle headings without changing their original/source identity. */
+export function displayTimedHeading(heading:string):string {
+  const match=/^(.+) \((.+)\)$/.exec(heading);
+  if(!match)return heading;
+  const metadata=/^`([^`]+)` (<!-- flowdesk\.progress-time\/1 [^ ]+ -->)$/.exec(match[2]);
+  if(metadata)return readProgressTime(metadata[1],metadata[2])?`${match[1]} (${metadata[1]})`:heading;
+  const display=beijingProgressTime(match[2]);
+  return display===null?heading:`${match[1]} (${display})`;
+}

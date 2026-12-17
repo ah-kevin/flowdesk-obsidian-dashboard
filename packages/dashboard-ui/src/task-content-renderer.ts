@@ -6,7 +6,8 @@ import { latestRecord } from "./task-overview.js";
 import { readProgressSection, renderProgressEvents } from "./progress-history.js";
 import { bindProgressDisclosure } from "./progress-disclosure.js";
 import type { NavigationModifiers } from "./task-navigation.js";
-const recordTitle = (heading: string): string => heading
+import { displayTimedHeading } from "./progress-time.js";
+const recordTitle = (heading: string): string => displayTimedHeading(heading)
     .replace(/^Execution Result/, "执行结果")
     .replace(/^Verification Result/, "验证结果")
     .replace(/^Delivery Record/, "交付记录");
@@ -28,13 +29,13 @@ export class TaskContentRenderer {
             if (!this.dependencies.showSourceActions)
                 return;
             const row = fdCreateDiv(parent, { cls: "flowdesk-source-actions" });
-            const button = fdCreateEl(row, "button", { cls: "flowdesk-content-source", text: "在原文查看", attr: { "aria-label": `${section.source ? "打开这一条原文" : "打开任务原文"}：${section.heading}` } });
+            const button = fdCreateEl(row, "button", { cls: "flowdesk-content-source", text: "在原文查看", attr: { "aria-label": `${section.source ? "打开这一条原文" : "打开任务原文"}：${displayTimedHeading(section.heading)}` } });
             button.addEventListener("click", event => { void this.dependencies.openSource(content.taskId, section, event); });
             if (section.source) {
                 const details = fdCreateEl(row, "details", { cls: "flowdesk-source-details", attr: { "data-disclosure-key": `source:${section.heading}:${section.source.line_start ?? "unknown"}` } });
                 fdCreateEl(details, "summary", { text: "来源" });
                 const line = section.source.line_start, reliable = typeof line === "number" && Number.isInteger(line) && line > 0;
-                fdCreateDiv(details, { cls: "flowdesk-muted", text: `${section.source.section ?? section.heading}${reliable ? ` · API details 第 ${line} 行` : " · API details 行位置未知"}` });
+                fdCreateDiv(details, { cls: "flowdesk-muted", text: `${displayTimedHeading(section.source.section ?? section.heading)}${reliable ? ` · API details 第 ${line} 行` : " · API details 行位置未知"}` });
             }
         };
         const disclosure = (parent: HTMLElement, title: string, key: string, cls = "flowdesk-contract-item-details") => {
