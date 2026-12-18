@@ -254,8 +254,8 @@ test("memory detail renders only a matching body and preserves the original refe
   assert.equal(root.querySelectorAll("h2")[0].textContent, "项目背景");
   const source = root.findByClass("flowdesk-memory-diagnostics")[0];
   assert.equal(source.open, false);
-  assert.match(source.textContent, /标题原文Context.*读取记录时间.*正文大小27 字节/);
-  assert.match(root.textContent, /来源已更新/);
+  assert.match(source.textContent, /标题原文Context.*正文大小27 字节/);
+  assert.match(root.textContent, /来源已更新.*项目正文.*读取状态.*无法确认本次会话是否读过新版.*状态记录于/);
   await click("复制引用");
   await click("复制修改指令");
   assert.equal(copied[2], "Dashboard#Context");
@@ -267,7 +267,7 @@ test("context separates observed load states from diagnostics and filters action
   const refs: string[] = [];
   let wentBack = false;
   const statuses = ["prepared", "confirmed", "catalog", "selected", "changed", "incomplete", "unknown"] as const;
-  const expected = ["已准备", "会话确认读取", "仅目录", "已补读", "来源已更新", "不完整", "未确认"];
+  const expected = ["已准备", "确认读取", "仅目录", "补读返回", "来源已更新", "不完整", "未确认"];
   const entries = statuses.map((status, index) => ({
     ...memoryEntry, title: "偏好 " + index, ref: String(index).repeat(64), status,
   }));
@@ -297,7 +297,20 @@ test("context separates observed load states from diagnostics and filters action
   assert.deepEqual(refs, []);
   for (const [index, status] of statuses.entries()) assert.equal(memoryStatus(root, status).textContent, expected[index] + " 1");
   assert.deepEqual(entryTitles(root).slice(0, 2), ["偏好 4", "偏好 5"]);
+  const summary = root.findByClass("flowdesk-memory-summary")[0];
+  assert.match(summary.textContent, /本次会话7 条/);
+  assert.equal(summary.findByClass("flowdesk-memory-bar")[0].children.length, statuses.length);
+  const guide = summary.findByClass("flowdesk-memory-guide")[0];
+  assert.equal(guide.open, false);
+  assert.match(guide.textContent, /预览不会改变读取状态/);
+  assert.deepEqual(guide.querySelectorAll("dt").map(item => item.textContent).sort(), [...expected].sort());
+  const attention = summary.findByClass("flowdesk-memory-attention")[0];
+  assert.equal(attention.textContent, "2 条需核对");
+  await attention.click();
+  assert.equal(attention.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(entryTitles(root), ["偏好 4", "偏好 5"]);
   await memoryStatus(root, "incomplete").click();
+  assert.equal(attention.getAttribute("aria-pressed"), "false");
   assert.deepEqual(entryTitles(root), ["偏好 5"]);
   const open = root.findByClass("flowdesk-memory-entry-open")[0];
   assert.equal(open.getAttribute("aria-label"), "偏好 5 · 不完整");
@@ -313,6 +326,31 @@ test("context separates observed load states from diagnostics and filters action
   assert.equal(back.textContent, "返回上下文");
   await back.click();
   assert.equal(wentBack, true);
+});
+
+test("detail explains exactly one observed status and falls back to plain text on Markdown errors", async () => {
+  const root = new NativeElement();
+  const notes: Record<shared.MemoryPanelEntry["status"], RegExp> = {
+    confirmed: /会话已确认读取.*上下文包.*是否采用/,
+    selected: /返回目录或按需补读.*正文.*是否采用/,
+    catalog: /只列入了目录/,
+    prepared: /尚未收到.*读取确认/,
+    changed: /无法确认.*新版/,
+    incomplete: /未能完整提供/,
+    unknown: /没有.*可核实记录/,
+  };
+  for (const status of Object.keys(notes) as shared.MemoryPanelEntry["status"][]) {
+    shared.renderMemoryPanel(memoryContainer(root), {
+      ...memoryData,
+      entries: [{...memoryEntry, status}],
+      detail: {ref: memoryEntry.ref, content: "未渲染的 <b>正文</b>"},
+    }, {...memoryActions, renderMarkdown: async () => { throw Error("markdown"); }});
+    await Promise.resolve();
+    assert.equal(root.findByClass("flowdesk-memory-plain-body")[0].textContent, "未渲染的 <b>正文</b>");
+    assert.match(root.findByClass("flowdesk-memory-note")[0].textContent, notes[status]);
+    assert.equal(root.findByClass("flowdesk-memory-entry-status")[0].getAttribute("data-status"), status);
+    assert.equal(root.findByClass("flowdesk-memory-guide").length, 0);
+  }
 });
 
 test("context puts changed project notes before personal groups without fetching any bodies", async () => {

@@ -128,6 +128,8 @@ packages/dashboard-ui 是 Dashboard-owned 的只读展示包，供 Obsidian 与 
 
 Codex 侧的 `renderAssociationOverview` 使用宿主已提供的可信数据，标题跳转由宿主管理。Case 通过 `fullSections` 和逐条 `canPreviewTask` 渲染窄栏阅读视图。Task 通过 `panelModel` 按已核实的任务状态组织阅读顺序。Obsidian 仍使用原入口。上下文跨来源列出待核对条目，长期记忆分个人和项目，搜索仅匹配目录。可在同一会话和数据范围内传递 `viewState` 保留筛选和折叠状态，身份变化时清空。
 
+窄栏概览将阻塞与待确认事项放在任务前。当前进展与下一步仅来自可核实的当前记录。Case 进度环展示已结束的任务数，统计不完整或过期时隐藏。过期提醒保留在详情中供对照。上下文与记忆共用「读取状态说明」，正文返回、读包确认和实际采用分别判断，状态筛选与预览都不改写记忆。
+
 npm run build 同时生成共享包模型、浏览器 runtime、声明和 SHA-256 元数据。node scripts/package-dashboard-ui.mjs 生成本机候选 tarball、校验文件及 dashboard-ui-lock.json；状态 source-candidate 不表示已经发布。FlowDesk-Plugin 固定这份归档及每项运行资产摘要，构建时校验实际消费的内容。
 
 ## TaskNotes 鉴权配置

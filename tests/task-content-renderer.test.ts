@@ -245,29 +245,65 @@ const panelModelFor = (content: TaskContent, currentTask: SnapshotTaskSummary, o
 const panelChapterKeys = (root: TestElement) =>
   root.findByClass("flowdesk-panel-task-reading")[0].children.map(element => element.getAttribute("data-disclosure-key"));
 
-test("the Task panel opens goal, scope and acceptance for open tasks, then Progress, Next and acceptance for active tasks", () => {
+test("the Task panel shows the goal, active progress and checklist before folded acceptance", () => {
   const content: TaskContent = {
     ...readingContent([panelProgress], {execution: [], verification: [], delivery: []}),
-    goal: "目标原文", why: "背景原文", scopeText: "范围原文", requirements: [{text: "需求原文"}],
+    goal: "目标原文", steps: "- [x] **先做**\n- [ ] 待做", why: "背景原文", scopeText: "范围原文", requirements: [{text: "需求原文"}],
     acceptance: [{text: "完成甲", checked: true}, {text: "完成乙", checked: false}, {text: "历史条目"}],
   };
   const open = renderReadingContent(content, panelModelFor(content, {status: "open", status_is_completed: false}));
-  assert.deepEqual(panelChapterKeys(open).slice(0, 3), ["task-specification", "acceptance", "list:需求"]);
+  assert.deepEqual(panelChapterKeys(open).slice(0, 5), [null, null, "task-specification", "acceptance", "list:需求"]);
   assert.equal(disclosureByKey(open, "task-specification").open, true);
-  assert.deepEqual(disclosureByKey(open, "task-specification").querySelectorAll("h3").map(node => node.textContent), ["目标", "范围", "背景"]);
+  assert.deepEqual(disclosureByKey(open, "task-specification").querySelectorAll("h3").map(node => node.textContent), ["范围", "背景"]);
   assert.equal(open.findByClass("flowdesk-panel-task-focus").length, 0);
 
   const active = renderReadingContent(content, panelModelFor(content, {status: "in-progress", status_is_completed: false}));
-  assert.deepEqual(panelChapterKeys(active).slice(0, 3), [null, "acceptance", "task-specification"]);
+  assert.deepEqual(panelChapterKeys(active).slice(0, 5), [null, null, null, "acceptance", "task-specification"]);
   const focus = active.findByClass("flowdesk-panel-task-focus")[0];
-  assert.deepEqual(focus.querySelectorAll("h3").map(node => node.textContent), ["当前进展", "下一步"]);
+  assert.equal(active.findByClass("flowdesk-panel-task-goal")[0].textContent, content.goal);
+  assert.equal(active.allText().filter(text => text === content.goal).length, 1);
+  assert.equal(active.findByClass("flowdesk-panel-task-steps")[0].textContent, "执行清单" + content.steps);
+  assert.equal(focus.querySelectorAll("time")[0].getAttribute("datetime"), "2026-10-05T01:00:00Z");
+  assert.match(focus.textContent, /当前进展.*下一步/);
+  assert.match(focus.findByClass("flowdesk-panel-next")[0].textContent, /本轮下一步原文/);
   assert.match(focus.textContent, /本轮进展原文.*本轮下一步原文/);
   assert.doesNotMatch(focus.textContent, /旧计划|旧进展/);
   const acceptance = disclosureByKey(active, "acceptance");
-  assert.equal(acceptance.open, true);
+  assert.equal(acceptance.open, false);
   assert.equal(acceptance.querySelectorAll("summary")[0].textContent, "验收标准 · 原文已勾选 1/3");
   assert.equal(disclosureByKey(active, "task-specification").open, false);
   assert.equal(disclosureByKey(active, "panel-progress-history").open, false);
+});
+
+test("panel keeps a multi-paragraph goal intact in the specification and counts rendered checkboxes only", async () => {
+  const content: TaskContent = {
+    ...readingContent([], {execution: [], verification: [], delivery: []}),
+    goal: "第一段\n\n**第二段**",
+    steps: "- [x] 甲\n- [ ] 乙\n\n```\n- [x] 示例\n```",
+  };
+  const root = new TestElement();
+  const jobs: Promise<void>[] = [];
+  new TaskContentRenderer({
+    panelModel: panelModelFor(content, {status: "open", status_is_completed: false}),
+    openSource: async () => {},
+    trackRender: job => jobs.push(job),
+    renderMarkdown: async (text, element) => {
+      element.textContent = text;
+      if (text === content.steps) {
+        for (const checked of [true, false]) {
+          const input = element.ownerDocument.createElement("input");
+          input.type = "checkbox";
+          input.disabled = true;
+          input.checked = checked;
+          element.appendChild(input);
+        }
+      }
+    },
+  }).render(root as unknown as HTMLElement, content);
+  await Promise.all(jobs);
+  assert.equal(root.findByClass("flowdesk-panel-task-goal")[0].textContent, "第一段");
+  assert.ok(disclosureByKey(root, "task-specification").textContent.includes(content.goal));
+  assert.match(root.findByClass("flowdesk-panel-task-steps")[0].textContent, /已勾选 1 \/ 2/);
 });
 
 test("the Task panel prioritizes sourced blocker and pending decision records, and keeps cancelled history", () => {
@@ -279,7 +315,7 @@ test("the Task panel prioritizes sourced blocker and pending decision records, a
     status: "in-progress", status_is_completed: false, is_blocked: true, blocked_by: ["Tasks/Dependency.md"],
   }));
   const blockedFocus = blocked.findByClass("flowdesk-panel-task-focus")[0];
-  assert.equal(blockedFocus.children[0].textContent, "阻塞与待定");
+  assert.equal(blockedFocus.findByClass("flowdesk-panel-notice").length, 2);
   assert.match(blockedFocus.textContent, /Dependency.*等待结果原文.*确认范围原文/);
   assert.doesNotMatch(blockedFocus.textContent, /本轮下一步原文|范围调整后取消原文/);
   assert.deepEqual(blocked.findByClass("flowdesk-process-entry").map(entry => entry.children[1].textContent), [blocker.text, pending.text, cancellation.text]);

@@ -1,4 +1,5 @@
 import { fdCreateDiv, fdCreateEl, fdCreateSpan } from "./dom.js";
+import { panelIcon } from "./panel-elements.js";
 import { formatDisplayTime } from "./reading-presentation.js";
 
 type MemoryScope = "user" | "project";
@@ -41,7 +42,7 @@ export interface MemoryPanelData {
 interface MemoryDirectoryFilters {
   policy?: MemoryPanelEntry["policy"];
   query?: string;
-  status?: MemoryStatus;
+  status?: MemoryStatus | "attention";
 }
 
 /** Hosts may reuse this mutable state within the same thread, view, and data scope. */
@@ -62,14 +63,25 @@ export interface MemoryPanelActions {
 const roleLabels = { orchestrator: "主控", worker: "Worker", ordinary: "普通会话" };
 const scopeLabels = { user: "个人", project: "项目" };
 const statusLabels: Record<MemoryStatus, string> = {
+  confirmed: "确认读取",
+  selected: "补读返回",
+  catalog: "仅目录",
+  prepared: "已准备",
   changed: "来源已更新",
   incomplete: "不完整",
-  confirmed: "会话确认读取",
-  selected: "已补读",
-  prepared: "已准备",
-  catalog: "仅目录",
   unknown: "未确认",
 };
+const statusNotes: Record<MemoryStatus, string> = {
+  confirmed: "本次会话已确认读取包含这条记忆的上下文包。是否采用，还要结合会话判断。",
+  selected: "工具在返回目录或按需补读时提供了这条正文。是否采用，还要结合会话判断。",
+  catalog: "这条记忆只列入了目录，本次记录中没有随目录提供正文。",
+  prepared: "正文已放入上下文包，尚未收到本次会话的读取确认。",
+  changed: "当前来源与会话记录的版本不同，无法确认本次会话是否读过新版。",
+  incomplete: "加载时未能完整提供这条记忆。请查看加载记录，核对缺失或截断的内容。",
+  unknown: "本次会话没有这条记忆的可核实记录，无法判断是否读取过正文。",
+};
+const statusOrder = Object.keys(statusLabels) as MemoryStatus[];
+
 const stateLabels = {
   available: "",
   empty: "暂无记忆目录",
@@ -171,7 +183,7 @@ function needsAttention(status: MemoryStatus): boolean {
   return status === "changed" || status === "incomplete";
 }
 
-function renderEntry(parent: HTMLElement, entry: MemoryPanelEntry, actions: MemoryPanelActions, groupLabel?: string): void {
+function renderEntry(parent: HTMLElement, entry: MemoryPanelEntry, actions: MemoryPanelActions, context: boolean, groupLabel?: string): void {
   const row = fdCreateEl(parent, "li", { cls: "flowdesk-memory-entry", attr: { "data-status": entry.status } });
   const title = displayTitle(entry);
   let line: HTMLElement;
@@ -182,11 +194,12 @@ function renderEntry(parent: HTMLElement, entry: MemoryPanelEntry, actions: Memo
   } else {
     line = fdCreateDiv(row, "flowdesk-memory-entry-line");
   }
-  fdCreateSpan(line, { text: title, cls: "flowdesk-memory-entry-title" });
-  fdCreateSpan(line, { text: statusLabels[entry.status], cls: "flowdesk-memory-entry-status" });
-  if (groupLabel) fdCreateDiv(row, { text: groupLabel, cls: "flowdesk-memory-description" });
-  if (entry.description && entry.description !== title) {
-    fdCreateEl(row, "p", { text: entry.description, cls: "flowdesk-memory-description" });
+  const heading = fdCreateSpan(line, "flowdesk-memory-heading");
+  fdCreateSpan(heading, { text: title, cls: "flowdesk-memory-entry-title" });
+  fdCreateSpan(heading, { text: statusLabels[entry.status], cls: "flowdesk-memory-entry-status" });
+  const description = context ? groupLabel : entry.description;
+  if (description && description !== title) {
+    fdCreateSpan(line, { text: description, cls: "flowdesk-memory-description" });
   }
 }
 
@@ -209,7 +222,7 @@ function entryGroup(entry: MemoryPanelEntry, project?: string): { key: string; l
 
 function directoryIndex(entry: MemoryPanelEntry, groupLabel: string): string {
   const fields = [
-    displayTitle(entry), entry.title, entry.description, entry.source, groupLabel, typeLabels[entry.type], entry.type,
+    displayTitle(entry), entry.title, entry.description, entry.source, groupLabel, statusLabels[entry.status], typeLabels[entry.type], entry.type,
     entry.policy && policyLabels[entry.policy], entry.policy,
   ];
   return fields.filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
@@ -217,7 +230,7 @@ function directoryIndex(entry: MemoryPanelEntry, groupLabel: string): string {
 
 function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: MemoryPanelActions, state: MemoryPanelViewState): void {
   const context = data.view === "context";
-  fdCreateEl(card, "h2", { text: context ? "当前上下文" : "长期记忆" });
+  fdCreateEl(card, "h2", { cls: "flowdesk-memory-page-title", text: context ? "当前上下文" : "长期记忆" });
   const overview = [data.project, data.role && roleLabels[data.role]].filter(Boolean).join(" · ");
   if (context && overview) fdCreateEl(card, "p", { text: overview, cls: "flowdesk-memory-overview" });
   if (data.state !== "available") {
@@ -227,26 +240,54 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
     return;
   }
 
+  const summary = context ? fdCreateDiv(card, "flowdesk-memory-summary") : null;
+  const attentionCount = data.entries.filter(entry => needsAttention(entry.status)).length;
+  let attention: HTMLButtonElement | undefined;
+  let bar: HTMLElement | undefined;
+  if (summary) {
+    const heading = fdCreateDiv(summary, "flowdesk-memory-heading");
+    fdCreateEl(heading, "h3", { text: "本次会话" });
+    fdCreateSpan(heading, { text: data.entries.length + " 条" });
+    if (attentionCount) {
+      attention = button(heading, "", () => toggleStatus("attention"), "flowdesk-memory-attention");
+      panelIcon(attention, "wait", 14);
+      fdCreateSpan(attention, { text: attentionCount + " 条需核对" });
+    }
+    bar = fdCreateDiv(summary, { cls: "flowdesk-memory-bar", attr: { "aria-hidden": true } });
+  }
   const tabs = fdCreateDiv(card, { cls: "flowdesk-memory-toolbar", attr: { role: "group", "aria-label": "记忆范围" } });
   let scope = state.scope ?? (data.entries.some(entry => entry.scope === "user") ? "user" : "project");
   // Context summarizes the conversation across all sources. Only the directory has scope tabs.
   tabs.hidden = context;
   const user = context ? null : scopeButton("user");
   const project = context ? null : scopeButton("project");
-  const policy = fdCreateEl(tabs, "select", { attr: { "aria-label": "加载策略" } });
+  const filters = fdCreateDiv(card, "flowdesk-memory-toolbar");
+  const searchBox = fdCreateDiv(filters, "flowdesk-memory-search");
+  panelIcon(searchBox, "search");
+  const policy = fdCreateEl(filters, "select", { attr: { "aria-label": "加载策略" } });
   policy.addEventListener("change", () => {
     activeFilters.policy = (Object.keys(policyLabels) as Array<keyof typeof policyLabels>).find(key => key === policy.value);
     renderEntries();
   });
-  const filters = fdCreateDiv(card, "flowdesk-memory-toolbar");
-  const search = fdCreateEl(filters, "input", {
-    attr: { type: "search", "aria-label": "搜索记忆目录", placeholder: "搜标题、分类、来源或描述" },
+  const search = fdCreateEl(searchBox, "input", {
+    attr: { type: "search", "aria-label": context ? "搜索本次上下文" : "搜索记忆目录",
+      placeholder: context ? "搜索本次上下文" : "搜索记忆", title: "搜索标题、分类、来源、状态或描述" },
   });
   search.addEventListener("input", () => {
     activeFilters.query = search.value;
     renderEntries();
   });
-  const clear = button(filters, "清除筛选", () => {
+  const statuses = fdCreateDiv(summary ?? card, { cls: "flowdesk-memory-statuses", attr: { role: "group", "aria-label": "按读取状态筛选" } });
+  const guide = disclosure(summary ?? card, "读取状态说明", state, "status-guide", false, "flowdesk-memory-guide");
+  fdCreateEl(guide, "p", { text: "状态记录这次聊天中发生的读取。加载策略决定何时应读。「需核对」汇总来源已更新和不完整的条目。预览不会改变读取状态，也不能证明模型采用了哪条记忆。" });
+  const definitions = fdCreateEl(guide, "dl");
+  for (const status of statusOrder) {
+    fdCreateEl(definitions, "dt", { text: statusLabels[status], attr: { "data-status": status } });
+    fdCreateEl(definitions, "dd", { text: statusNotes[status] });
+  }
+  const results = fdCreateDiv(card, "flowdesk-memory-results");
+  const matches = fdCreateSpan(results, { attr: { role: "status" } });
+  button(results, "清除筛选", () => {
     delete activeFilters.query;
     delete activeFilters.status;
     delete activeFilters.policy;
@@ -255,7 +296,6 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
     search.focus();
     renderEntries();
   }, "flowdesk-memory-clear");
-  const statuses = fdCreateDiv(card, { cls: "flowdesk-memory-statuses", attr: { role: "group", "aria-label": "按读取状态筛选" } });
   const list = fdCreateDiv(card, "flowdesk-memory-list");
   const savedFilters = state.filters ??= {};
   const statusButtons = new Map<MemoryStatus, HTMLButtonElement>();
@@ -265,14 +305,17 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
   diagnostics(card, data, state);
 
   function scopeButton(next: MemoryScope): HTMLButtonElement {
-    const tab = button(tabs, scopeLabels[next], () => changeScope(next), "flowdesk-memory-scope");
-    const attention = data.entries.filter(entry => entry.scope === next && needsAttention(entry.status)).length;
-    if (attention) {
-      const count = attention + " 项待核";
-      fdCreateSpan(tab, { cls: "flowdesk-memory-scope-attention", text: count });
-      tab.setAttribute("aria-label", scopeLabels[next] + " · " + count);
-    }
+    const scoped = data.entries.filter(entry => entry.scope === next);
+    const tab = button(tabs, scopeLabels[next] + "记忆 ", () => changeScope(next), "flowdesk-memory-scope");
+    fdCreateSpan(tab, { cls: "flowdesk-memory-count", text: String(scoped.length) });
+    const pending = scoped.filter(entry => needsAttention(entry.status)).length;
+    if (pending) fdCreateSpan(tab, { cls: "flowdesk-memory-scope-attention", text: pending + " 项待核" });
     return tab;
+  }
+
+  function toggleStatus(status: MemoryStatus | "attention"): void {
+    activeFilters.status = activeFilters.status === status ? undefined : status;
+    renderEntries();
   }
 
   function changeScope(next: MemoryScope): void {
@@ -294,16 +337,20 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
     policy.hidden = context || policies.size < 2;
     const counts = new Map<MemoryStatus, number>();
     for (const entry of entries) counts.set(entry.status, (counts.get(entry.status) ?? 0) + 1);
-    if (activeFilters.status && !counts.has(activeFilters.status)) delete activeFilters.status;
+    const status = activeFilters.status;
+    if (status && !(status === "attention" ? attention : counts.has(status))) delete activeFilters.status;
     statuses.replaceChildren();
     statusButtons.clear();
-    for (const status of Object.keys(statusLabels) as MemoryStatus[]) {
+    for (const status of statusOrder) {
       const count = counts.get(status);
       if (!count) continue;
-      const stat = button(statuses, statusLabels[status] + " " + count, () => {
-        activeFilters.status = activeFilters.status === status ? undefined : status;
-        renderEntries();
-      }, "flowdesk-memory-status");
+      if (bar) {
+        const segment = fdCreateSpan(bar, { attr: { "data-status": status } });
+        segment.style.setProperty("flex-grow", String(count));
+      }
+      const stat = button(statuses, statusLabels[status] + " ", () => toggleStatus(status), "flowdesk-memory-status");
+      fdCreateEl(stat, "b", { text: String(count) });
+      stat.setAttribute("title", statusNotes[status]);
       stat.setAttribute("data-status", status);
       statusButtons.set(status, stat);
     }
@@ -314,11 +361,14 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
   function renderEntries(): void {
     const words = (activeFilters.query ?? "").trim().normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
     const filtering = words.length > 0 || !!activeFilters.status || !!activeFilters.policy;
-    clear.hidden = !filtering;
+    results.hidden = !filtering;
+    attention?.setAttribute("aria-pressed", String(activeFilters.status === "attention"));
     for (const [status, stat] of statusButtons) stat.setAttribute("aria-pressed", String(status === activeFilters.status));
     const groups = new Map<string, { label: string; order: number; members: MemoryPanelEntry[] }>();
+    let matched = 0;
     for (const entry of entries) {
-      if (activeFilters.status && entry.status !== activeFilters.status) continue;
+      const { status } = activeFilters;
+      if (status && !(status === "attention" ? needsAttention(entry.status) : entry.status === status)) continue;
       if (activeFilters.policy && activeFilters.policy !== entry.policy) continue;
       const source = entryGroup(entry, data.project);
       const alert = context && needsAttention(entry.status);
@@ -327,14 +377,16 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
         const indexed = directoryIndex(entry, source.label);
         if (!words.every(word => indexed.includes(word))) continue;
       }
+      matched++;
       const group = groups.get(key);
       if (group) group.members.push(entry);
       else groups.set(key, {
-        label: alert ? "需要核对" : source.label,
+        label: alert ? "需要核对" : context && entry.scope === "user" ? "个人 · " + source.label : source.label,
         order: alert ? -1 : entry.scope === "project" ? personalGroupOrder.length + source.order : source.order,
         members: [entry],
       });
     }
+    matches.textContent = matched + " 条匹配";
     list.replaceChildren();
     if (!groups.size) {
       let message = scope === "user" ? "此目录暂无个人记忆。" : "此目录暂无项目记忆。";
@@ -345,11 +397,12 @@ function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: Memo
     }
     for (const [key, { label, members }] of [...groups].sort(([, left], [, right]) => left.order - right.order)) {
       const group = disclosure(list, label + " · " + members.length, state, filtering ? "filtered:" + key : key, true, "flowdesk-memory-group");
+      if (key === "attention") group.classList.add("flowdesk-memory-alerts");
       const rows = fdCreateEl(group, "ul", "flowdesk-memory-rows");
       members.sort((left, right) => Number(needsAttention(right.status)) - Number(needsAttention(left.status)));
       for (const entry of members) {
         const source = key === "attention" ? entryGroup(entry, data.project).label : undefined;
-        renderEntry(rows, entry, actions, source);
+        renderEntry(rows, entry, actions, context, source);
       }
     }
   }
@@ -359,7 +412,9 @@ function renderMemoryDetail(parent: HTMLElement, data: MemoryPanelData, actions:
   const card = fdCreateEl(parent, "section", "flowdesk-memory-section");
   if (actions.back) {
     const toolbar = fdCreateDiv(card, "flowdesk-memory-toolbar");
-    button(toolbar, data.view === "context" ? "返回上下文" : "返回记忆列表", actions.back, "flowdesk-memory-detail-back");
+    const back = button(toolbar, "", actions.back, "flowdesk-memory-detail-back");
+    panelIcon(back, "back");
+    fdCreateSpan(back, { text: data.view === "context" ? "返回上下文" : "返回记忆列表" });
   }
   const detail = data.detail;
   const entry = data.entries.length === 1 ? data.entries[0] : undefined;
@@ -369,23 +424,17 @@ function renderMemoryDetail(parent: HTMLElement, data: MemoryPanelData, actions:
     return;
   }
   const title = displayTitle(entry);
-  fdCreateEl(card, "h2", { text: title });
-  const identity = entry.scope === "project" ? entryGroup(entry, data.project).label : typeLabels[entry.type];
-  const header = fdCreateEl(card, "p", { cls: "flowdesk-memory-overview" });
-  fdCreateSpan(header, { text: identity + " · " });
+  const sourceLabel = entryGroup(entry, data.project).label;
+  const header = fdCreateDiv(card, "flowdesk-memory-heading flowdesk-memory-identity");
+  panelIcon(header, entry.scope === "project" ? "case" : "bookmark");
+  fdCreateSpan(header, { text: entry.scope === "project" ? sourceLabel : "个人记忆 · " + sourceLabel });
   fdCreateSpan(header, {
     text: statusLabels[entry.status], cls: "flowdesk-memory-entry-status", attr: { "data-status": entry.status },
   });
+  fdCreateEl(card, "h2", { text: title });
   if (entry.description && entry.description !== title) {
     fdCreateEl(card, "p", { text: entry.description, cls: "flowdesk-memory-description" });
   }
-  const toolbar = fdCreateDiv(card, "flowdesk-memory-actions");
-  const reference = entry.scope === "project" ? entry.source + "#" + entry.title : entry.source;
-  button(toolbar, "复制引用", () => actions.copy(reference));
-  button(toolbar, "复制修改指令", () => actions.copy(
-    "请修改" + scopeLabels[entry.scope] + "记忆中的「" + title + "」。\n来源 " + reference + "\n具体改动〔填写需要修改的内容〕",
-  ));
-
   const body = fdCreateDiv(card, "flowdesk-memory-entry-body flowdesk-body-content markdown-rendered");
   if (detail.content.trim()) {
     void actions.renderMarkdown(detail.content, body).catch(() => {
@@ -395,15 +444,36 @@ function renderMemoryDetail(parent: HTMLElement, data: MemoryPanelData, actions:
   } else {
     notice(body, "这条记忆没有正文");
   }
-  const source = fdCreateEl(card, "details", "flowdesk-memory-diagnostics");
-  fdCreateEl(source, "summary", { text: "来源与读取详情" });
-  metadata(source, [
+  fdCreateEl(card, "h3", { text: "读取状态", cls: "flowdesk-memory-reading" });
+  fdCreateEl(card, "p", { cls: "flowdesk-memory-note", text: statusNotes[entry.status] });
+  metadata(card, [
     ["来源", entry.source],
-    ["标题原文", title !== entry.title ? entry.title : undefined],
     ["加载策略", entry.policy && policyLabels[entry.policy]],
-    ["读取记录时间", entry.at && formatDisplayTime(entry.at)],
-    ["正文大小", entry.bytes !== undefined ? entry.bytes + " 字节" : undefined],
   ]);
+  const toolbar = fdCreateDiv(card, "flowdesk-memory-actions");
+  const reference = entry.scope === "project" ? entry.source + "#" + entry.title : entry.source;
+  const copy = button(toolbar, "", () => actions.copy(reference));
+  panelIcon(copy, "link");
+  fdCreateSpan(copy, { text: "复制引用" });
+  const edit = button(toolbar, "", () => actions.copy(
+    "请修改" + scopeLabels[entry.scope] + "记忆中的「" + title + "」。\n来源 " + reference + "\n具体改动〔填写需要修改的内容〕",
+  ));
+  panelIcon(edit, "copy");
+  fdCreateSpan(edit, { text: "复制修改指令" });
+  if (entry.at) {
+    const time = fdCreateDiv(card, "flowdesk-memory-time");
+    panelIcon(time, "clock", 14);
+    fdCreateSpan(time, { text: "状态记录于 " + formatDisplayTime(entry.at) });
+  }
+  if (title !== entry.title || entry.bytes !== undefined || entry.scope === "user") {
+    const source = fdCreateEl(card, "details", "flowdesk-memory-diagnostics");
+    fdCreateEl(source, "summary", { text: "来源详情" });
+    metadata(source, [
+      ["类型", entry.scope === "user" ? typeLabels[entry.type] : undefined],
+      ["标题原文", title !== entry.title ? entry.title : undefined],
+      ["正文大小", entry.bytes !== undefined ? entry.bytes + " 字节" : undefined],
+    ]);
+  }
   diagnostics(card, data, state);
 }
 
@@ -411,6 +481,7 @@ function renderMemoryDetail(parent: HTMLElement, data: MemoryPanelData, actions:
 export function renderMemoryPanel(container: HTMLElement, data: MemoryPanelData, actions: MemoryPanelActions): void {
   container.replaceChildren();
   const root = fdCreateDiv(container, "flowdesk-memory-panel");
+  root.setAttribute("data-view", data.view);
   const state = actions.viewState ?? {};
   if (actions.back || data.detail) {
     renderMemoryDetail(root, data, actions, state);
