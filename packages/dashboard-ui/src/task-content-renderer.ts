@@ -1,8 +1,8 @@
 import { fdCreateDiv, fdCreateEl, fdCreateSpan, fdSetAttr, fdSetText } from "./dom.js";
 import { createTaskReadingSections, type TaskContent } from "./task-content.js";
-import type { SnapshotBodySection, SnapshotContractItem } from "./snapshot-model.js";
-import { excerpt, firstParagraph } from "./reading-presentation.js";
-import { latestRecord } from "./task-overview.js";
+import type { DashboardViewModel, SnapshotBodySection, SnapshotContractItem } from "./snapshot-model.js";
+import { excerpt, firstParagraph, formatDisplayTime } from "./reading-presentation.js";
+import { latestRecord, readTaskOverviewProgress, renderChildCounts, taskPanelReadingMode } from "./task-overview.js";
 import { readProgressSection, renderProgressEvents } from "./progress-history.js";
 import { bindProgressDisclosure } from "./progress-disclosure.js";
 import type { NavigationModifiers } from "./task-navigation.js";
@@ -16,11 +16,15 @@ export class TaskContentRenderer {
         renderMarkdown(text: string, element: HTMLElement, taskPath: string): Promise<void>;
         openSource(taskPath: string, section: SnapshotBodySection, event?: NavigationModifiers): Promise<void>;
         showSourceActions?: boolean;
+        panelModel?: DashboardViewModel;
         historyContainer?: HTMLElement;
         signal?: AbortSignal;
         trackRender?(promise: Promise<void>): void;
     }) { }
     render(container: HTMLElement, content: TaskContent): void {
+        const panel = this.dependencies.panelModel;
+        const mode = panel?.currentTask.id === content.taskId ? taskPanelReadingMode(panel) : "unknown";
+        const chapters = panel ? fdCreateDiv(container, { cls: "flowdesk-panel-task-reading", attr: { "data-layout-region": "main" } }) : container;
         const body = (parent: HTMLElement, text: string) => {
             const element = fdCreateDiv(parent, { cls: "flowdesk-contract-scope-markdown markdown-rendered" });
             void this.dependencies.renderMarkdown(text, element, content.taskId).catch(() => fdSetText(element, text));
@@ -43,34 +47,71 @@ export class TaskContentRenderer {
             fdCreateEl(element, "summary", { text: title, attr: { "data-focus-key": `disclosure:${key}` } });
             return element;
         };
-        const specification = disclosure(container, "任务说明", "task-specification", "flowdesk-task-specification");
-        specification.open = true;
-        for (const [heading, text] of [["目标", content.goal], ["背景", content.why], ["范围", content.scopeText], ["执行清单", content.steps]]) {
-            if (!text)
-                continue;
-            const section = fdCreateDiv(specification, { cls: "flowdesk-specification-section" });
-            fdCreateEl(section, "h3", { text: heading });
-            body(section, text);
-        }
-        if (!content.goal && !content.why && !content.scopeText && !content.steps)
-            fdCreateDiv(specification, { cls: "flowdesk-muted", text: "未提供任务说明；可从任务标题打开原文件。" });
-        source(specification, { heading: "任务说明", level: 2, text: content.goal });
-        const items = (heading: string, entries: SnapshotContractItem[]) => {
-            if (!entries.length)
-                return;
-            const group = disclosure(container, `${heading} · ${entries.length} 条`, `list:${heading}`);
-            for (const item of entries) {
-                const entry = fdCreateDiv(group, { cls: "flowdesk-specification-section" });
-                body(entry, item.text ?? item.label ?? "");
+        const reading = createTaskReadingSections(content);
+        if (panel && panel.currentTask.id === content.taskId) {
+            if (!panel.observation.isTrustworthy || panel.observation.isStale) {
+                fdCreateDiv(chapters, {cls: "flowdesk-overview-gap", text: "任务信息不完整或已过期，以下记录仅供查阅。"});
             }
-            source(group, { heading, level: 2, text: "" });
-        };
-        items("需求", content.requirements);
-        items("场景", content.scenarios);
-        if (content.acceptance.length) {
-            const group = disclosure(container, "验收标准", "acceptance", "flowdesk-acceptance-group");
-            group.open = true;
-            fdCreateDiv(group, { cls: "flowdesk-muted", text: "仅显示原文记录；勾选不代表验证通过。修改请在任务原文进行。" });
+            renderChildCounts(chapters, panel);
+        }
+        if (panel && mode === "active") {
+            const current = readTaskOverviewProgress(panel);
+            const progress = fdCreateEl(chapters, "section", { cls: "flowdesk-panel-task-focus" });
+            fdCreateEl(progress, "h3", { text: "当前进展" });
+            if (current.status === "current" && current.progress) {
+                if (current.timestamp)
+                    fdCreateDiv(progress, { cls: "flowdesk-muted", text: formatDisplayTime(current.timestamp), attr: { title: current.timestamp } });
+                body(progress, current.progress);
+                if (current.next !== null) {
+                    fdCreateEl(progress, "h3", { text: "下一步" });
+                    body(progress, current.next);
+                }
+            }
+            else {
+                fdCreateDiv(progress, { cls: "flowdesk-muted", text: "当前进展未确认，可查看进度日志或原文。" });
+            }
+        }
+        if (panel && (mode === "blocked" || mode === "cancel")) {
+            const focus = fdCreateEl(chapters, "section", { cls: "flowdesk-panel-task-focus" });
+            fdCreateEl(focus, "h3", { text: mode === "blocked" ? "阻塞与待定" : "取消原因" });
+            if (mode === "blocked" && panel.currentTask.blockedBy.length)
+                fdCreateDiv(focus, { cls: "flowdesk-muted", text: `阻塞依赖：${panel.currentTask.blockedBy.join("、")}` });
+            const domains = reading.sections.filter(({ kind }) => kind === "domain").map(({ section }) => section);
+            const groups = mode === "blocked" ? [
+                { title: "阻塞记录", key: "blockers", names: /^(?:Blockers?|阻塞(?:说明|原因|记录)?)(?: \(.*\))?$/i },
+                { title: "待定事项", key: "pending", names: /^(?:Pending Decisions?|待定(?:事项)?|待(?:决策|确认))(?: \(.*\))?$/i },
+            ] : [
+                { title: "原因记录", key: "cancellation", names: /^(?:Cancellation(?: Reason)?|Cancel(?:l?ed)? Reason|取消(?:原因|说明))(?: \(.*\))?$/i },
+            ];
+            const recorded = groups.map(group => ({
+                ...group, records: domains.filter(section => group.names.test(section.heading)),
+            })).filter(group => group.records.length);
+            for (const group of recorded) {
+                const latest = latestRecord(group.records);
+                const detail = disclosure(focus, group.title, `panel:${group.key}`);
+                detail.open = true;
+                if (!latest || latest.source?.truncated === true || latest.source?.omitted === true) {
+                    fdCreateDiv(detail, { cls: "flowdesk-muted", text: "当前快照无法确认最近的完整记录，可查看历史原文。" });
+                    continue;
+                }
+                body(detail, latest.text);
+                source(detail, latest);
+            }
+            if (!recorded.length && (mode === "cancel" || !panel.currentTask.blockedBy.length))
+                fdCreateDiv(focus, { cls: "flowdesk-muted", text: mode === "cancel" ? "当前快照未提供取消原因。" : "当前快照未提供阻塞说明。" });
+        }
+        const results = mode === "done" ? fdCreateEl(chapters, "section", { cls: "flowdesk-panel-task-results" }) : chapters;
+        if (mode === "done")
+            fdCreateEl(results, "h3", { text: "结果概览" });
+
+        const renderAcceptance = () => {
+            if (!content.acceptance.length)
+                return;
+            const checked = content.acceptance.filter(item => item.checked === true).length;
+            const title = panel ? `验收标准 · 原文已勾选 ${checked}/${content.acceptance.length}` : "验收标准";
+            const group = disclosure(chapters, title, "acceptance", "flowdesk-acceptance-group");
+            group.open = !panel || mode === "open" || mode === "active" || mode === "unknown";
+            fdCreateDiv(group, { cls: "flowdesk-muted", text: panel ? "勾选状态来自任务原文。" : "仅显示原文记录；勾选不代表验证通过。修改请在任务原文进行。" });
             const list = fdCreateEl(group, "ul", { cls: "flowdesk-acceptance-list" });
             for (const item of content.acceptance) {
                 const row = fdCreateEl(list, "li", { cls: "flowdesk-acceptance-item" });
@@ -79,18 +120,56 @@ export class TaskContentRenderer {
                 body(row, item.text ?? item.label ?? "");
             }
             source(group, { heading: "验收", level: 2, text: "" });
+        };
+        if (mode === "active")
+            renderAcceptance();
+        const specification = disclosure(chapters, "任务说明", "task-specification", "flowdesk-task-specification");
+        specification.open = !panel || mode === "open" || mode === "unknown";
+        const specificationSections = mode === "open"
+            ? [["目标", content.goal], ["范围", content.scopeText], ["背景", content.why], ["执行清单", content.steps]]
+            : [["目标", content.goal], ["背景", content.why], ["范围", content.scopeText], ["执行清单", content.steps]];
+        for (const [heading, text] of specificationSections) {
+            if (!text)
+                continue;
+            const section = fdCreateDiv(specification, { cls: "flowdesk-specification-section" });
+            fdCreateEl(section, "h3", { text: heading });
+            body(section, text);
         }
-        const reading = createTaskReadingSections(content);
+        if (!content.goal && !content.why && !content.scopeText && !content.steps)
+            fdCreateDiv(specification, { cls: "flowdesk-muted", text: panel ? "未提供任务说明，可在下方核对来源。" : "未提供任务说明；可从任务标题打开原文件。" });
+        source(specification, { heading: "任务说明", level: 2, text: content.goal });
+        const items = (heading: string, entries: SnapshotContractItem[]) => {
+            if (!entries.length)
+                return;
+            const group = disclosure(chapters, `${heading} · ${entries.length} 条`, `list:${heading}`);
+            for (const item of entries) {
+                const entry = fdCreateDiv(group, { cls: "flowdesk-specification-section" });
+                body(entry, item.text ?? item.label ?? "");
+            }
+            source(group, { heading, level: 2, text: "" });
+        };
+        if (mode === "open")
+            renderAcceptance();
+        items("需求", content.requirements);
+        items("场景", content.scenarios);
+        if (mode !== "active" && mode !== "open")
+            renderAcceptance();
         if (!reading.orderComplete)
-            fdCreateDiv(container, { cls: "flowdesk-muted", text: "部分段落无可靠位置，完整顺序请查看原文件。" });
+            fdCreateDiv(chapters, { cls: "flowdesk-muted", text: "部分段落无可靠位置，完整顺序请查看原文件。" });
         for (const [kind, title] of [["execution", "执行结果"], ["verification", "验证结果"], ["delivery", "交付记录"]] as const) {
             const records = content.records[kind];
-            if (!records.length)
+            if (!records.length) {
+                if (mode === "done")
+                    fdCreateDiv(results, { cls: "flowdesk-muted", text: `当前快照未提供${title}。` });
                 continue;
+            }
             const latest = latestRecord(records);
-            const result = disclosure(container, latest ? `最近${title} · 摘录` : `${title} · 最近记录未确认`, `result:${kind}`, "flowdesk-contract-item-details flowdesk-record-round");
-            if (latest) {
-                fdCreateDiv(result, { cls: "flowdesk-muted", text: "最近一条结果的首段摘录；全文和历轮结果保留在过程记录。" });
+            const complete = latest && (!panel || (latest.source?.truncated !== true && latest.source?.omitted !== true));
+            const result = disclosure(results, complete ? `最近${title} · 摘录` : `${title} · 最近记录未确认`, `result:${kind}`, "flowdesk-contract-item-details flowdesk-record-round");
+            result.open = mode === "done" && Boolean(complete);
+            if (complete) {
+                if (!panel)
+                    fdCreateDiv(result, { cls: "flowdesk-muted", text: "最近一条结果的首段摘录；全文和历轮结果保留在过程记录。" });
                 body(result, excerpt(firstParagraph(latest.text)));
                 source(result, latest);
             }
@@ -98,11 +177,15 @@ export class TaskContentRenderer {
                 fdCreateDiv(result, { cls: "flowdesk-muted", text: "无法确认最近一轮；完整结果保留在过程记录。" });
         }
         const progress = readProgressSection(content.domainSections);
-        const historyContainer = this.dependencies.historyContainer ?? container;
+        const historyContainer = this.dependencies.historyContainer ?? chapters;
         if (progress) {
-            const section = fdCreateEl(historyContainer, "section", { cls: "flowdesk-progress-log" });
+            const log = panel ? disclosure(historyContainer, "进度日志", "panel-progress-history") : historyContainer;
+            if (panel)
+                (log as HTMLDetailsElement).open = mode === "cancel";
+            const section = fdCreateEl(log, "section", { cls: "flowdesk-progress-log" });
             const heading = fdCreateDiv(section, { cls: "flowdesk-log-heading" });
-            fdCreateEl(heading, "h3", { text: "进度日志" });
+            if (!panel)
+                fdCreateEl(heading, "h3", { text: "进度日志" });
             const count = fdCreateSpan(heading, { cls: "flowdesk-muted", text: `最近 ${Math.min(3, progress.events.length)} 条 · 摘录` });
             const markdown = (text: string, element: HTMLElement) => { void this.dependencies.renderMarkdown(text, element, content.taskId).catch(() => fdSetText(element, text)); };
             const all = disclosure(section, `查看全部进度记录（${progress.events.length} 条）`, "all-progress", "flowdesk-log-all");

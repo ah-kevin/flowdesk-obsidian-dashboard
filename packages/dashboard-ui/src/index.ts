@@ -7,3 +7,4 @@ export * from "./reading-state.js";
 export * from "./host-types.js";
 export * from "./readonly-body-renderer.js";
 export * from "./memory-panel.js";
+export * from "./association-overview.js";

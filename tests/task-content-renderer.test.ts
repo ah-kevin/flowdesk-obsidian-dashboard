@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { TaskContentRenderer } from "../src/task-content-renderer.ts";
 import { ReadingStateCache } from "../src/reading-state.ts";
+import type { TaskContent } from "../packages/dashboard-ui/src/task-content.ts";
+import { createDashboardViewModel, type DashboardViewModel, type SnapshotTaskSummary } from "../src/snapshot-model.ts";
 import { TestElement } from "./support/dom.ts";
 
 const section={heading:"Execution Result (2026-10-01 10:00)",level:2,text:"\n原文\n```ts\nconst x=1;\n```",source:{section:"Execution Result",line_start:10}};
@@ -25,9 +27,9 @@ test("all Markdown and repeated rounds remain readable with a single static acce
 
 const readingContent=(domainSections:any[],records:any)=>({taskId:"Tasks/Reading.md",goal:"",why:"",scopeText:"",steps:"",domainSections,records,requirements:[],scenarios:[],acceptance:[]});
 
-const renderReadingContent=(content:any)=>{
+const renderReadingContent=(content:TaskContent,panelModel?:DashboardViewModel)=>{
   const root=new TestElement();
-  new TaskContentRenderer({renderMarkdown:async(text,element)=>(element as any).setText(text),openSource:async()=>{}}).render(root as any,content);
+  new TaskContentRenderer({panelModel,renderMarkdown:async(text,element)=>{element.textContent=text;},openSource:async()=>{}}).render(root as unknown as HTMLElement,content);
   return root;
 };
 const disclosureByKey=(root:TestElement,key:string)=>root.querySelectorAll("details").find(element=>element.getAttribute("data-disclosure-key")===key)!;
@@ -205,5 +207,130 @@ test("record headings show Beijing time without exposing valid metadata or mutat
     const entry=root.findByClass("flowdesk-process-entry")[0];
     assert.equal(entry.children[0].textContent,expected);
     assert.equal(JSON.stringify(content),before);
+  }
+});
+
+
+const panelProgress = {
+  heading: "Progress", level: 2, source: {line_start: 10, line_end: 14},
+  text: [
+    "> [!faq]- 详细过程日志",
+    "> - [x] `2026-10-04T01:00:00Z` 旧进展",
+    ">   下一步：旧计划",
+    "> - [x] `2026-10-05T01:00:00Z` 本轮进展原文",
+    ">   下一步：本轮下一步原文",
+  ].join("\n"),
+};
+const panelModelFor = (content: TaskContent, currentTask: SnapshotTaskSummary, options: {stale?: boolean} = {}) =>
+  createDashboardViewModel({
+    snapshot_schema_version: 4,
+    snapshot_model: "task-centric",
+    source: {task_id: content.taskId, generated_at: "2026-10-06T01:00:00Z"},
+    protocol: {
+      producer_protocol_version: 4, task_contract_schema: "flowdesk.task-contract/4",
+      evidence_contract_schema: "flowdesk.evidence-contract/1", evidence_record_schema: "flowdesk.evidence-record/1",
+      review_record_schema: "flowdesk.review-record/1",
+    },
+    observation: {
+      health: "healthy", current_task: "observed", parent: "not_applicable", children: "observed",
+      tasknotes_api: "ok", source_identity_match: true, stale: options.stale ?? false,
+    },
+    current_task: {id: content.taskId, records: content.records, ...currentTask},
+    contract: {task_contract: {
+      goal: content.goal, why: content.why, scope_text: content.scopeText, steps: content.steps,
+      domain_sections: content.domainSections, acceptance: content.acceptance,
+      requirements: content.requirements, scenarios: content.scenarios,
+    }},
+  }, {expectedTaskPath: content.taskId});
+const panelChapterKeys = (root: TestElement) =>
+  root.findByClass("flowdesk-panel-task-reading")[0].children.map(element => element.getAttribute("data-disclosure-key"));
+
+test("the Task panel opens goal, scope and acceptance for open tasks, then Progress, Next and acceptance for active tasks", () => {
+  const content: TaskContent = {
+    ...readingContent([panelProgress], {execution: [], verification: [], delivery: []}),
+    goal: "目标原文", why: "背景原文", scopeText: "范围原文", requirements: [{text: "需求原文"}],
+    acceptance: [{text: "完成甲", checked: true}, {text: "完成乙", checked: false}, {text: "历史条目"}],
+  };
+  const open = renderReadingContent(content, panelModelFor(content, {status: "open", status_is_completed: false}));
+  assert.deepEqual(panelChapterKeys(open).slice(0, 3), ["task-specification", "acceptance", "list:需求"]);
+  assert.equal(disclosureByKey(open, "task-specification").open, true);
+  assert.deepEqual(disclosureByKey(open, "task-specification").querySelectorAll("h3").map(node => node.textContent), ["目标", "范围", "背景"]);
+  assert.equal(open.findByClass("flowdesk-panel-task-focus").length, 0);
+
+  const active = renderReadingContent(content, panelModelFor(content, {status: "in-progress", status_is_completed: false}));
+  assert.deepEqual(panelChapterKeys(active).slice(0, 3), [null, "acceptance", "task-specification"]);
+  const focus = active.findByClass("flowdesk-panel-task-focus")[0];
+  assert.deepEqual(focus.querySelectorAll("h3").map(node => node.textContent), ["当前进展", "下一步"]);
+  assert.match(focus.textContent, /本轮进展原文.*本轮下一步原文/);
+  assert.doesNotMatch(focus.textContent, /旧计划|旧进展/);
+  const acceptance = disclosureByKey(active, "acceptance");
+  assert.equal(acceptance.open, true);
+  assert.equal(acceptance.querySelectorAll("summary")[0].textContent, "验收标准 · 原文已勾选 1/3");
+  assert.equal(disclosureByKey(active, "task-specification").open, false);
+  assert.equal(disclosureByKey(active, "panel-progress-history").open, false);
+});
+
+test("the Task panel prioritizes sourced blocker and pending decision records, and keeps cancelled history", () => {
+  const blocker = {heading: "Blocker (2026-10-05T01:00:00Z)", level: 2, text: "等待结果原文", source: {line_start: 20}};
+  const pending = {heading: "待定事项", level: 2, text: "确认范围原文", source: {line_start: 28}};
+  const cancellation = {heading: "取消原因", level: 2, text: "范围调整后取消原文", source: {line_start: 30}};
+  const content: TaskContent = readingContent([panelProgress, cancellation, blocker, pending], {execution: [], verification: [], delivery: []});
+  const blocked = renderReadingContent(content, panelModelFor(content, {
+    status: "in-progress", status_is_completed: false, is_blocked: true, blocked_by: ["Tasks/Dependency.md"],
+  }));
+  const blockedFocus = blocked.findByClass("flowdesk-panel-task-focus")[0];
+  assert.equal(blockedFocus.children[0].textContent, "阻塞与待定");
+  assert.match(blockedFocus.textContent, /Dependency.*等待结果原文.*确认范围原文/);
+  assert.doesNotMatch(blockedFocus.textContent, /本轮下一步原文|范围调整后取消原文/);
+  assert.deepEqual(blocked.findByClass("flowdesk-process-entry").map(entry => entry.children[1].textContent), [blocker.text, pending.text, cancellation.text]);
+
+  const cancelled = renderReadingContent(content, panelModelFor(content, {status: "cancel", status_is_completed: true}));
+  const cancelFocus = cancelled.findByClass("flowdesk-panel-task-focus")[0];
+  assert.equal(cancelFocus.children[0].textContent, "取消原因");
+  assert.match(cancelFocus.textContent, /范围调整后取消原文/);
+  assert.equal(cancelled.findByClass("flowdesk-panel-task-results").length, 0);
+  assert.equal(disclosureByKey(cancelled, "panel-progress-history").open, true);
+});
+
+test("the Task panel promotes confirmed result excerpts, retaining original sources, and respects saved folding choices", () => {
+  const earlier = {heading: "Execution Result", level: 2, text: "较早执行正文", source: {line_start: 25}};
+  const execution = {heading: "Execution Result", level: 2, text: "近期执行摘要\n\n保留执行全文", source: {line_start: 35}};
+  const verification = {heading: "Verification Result", level: 2, text: "保留验证", source: {line_start: 30}};
+  const delivery = {heading: "Delivery Record", level: 2, text: "部分记录", source: {line_start: 40, truncated: true}};
+  const content: TaskContent = readingContent([panelProgress], {execution: [execution, earlier], verification: [verification], delivery: [delivery]});
+  const model = panelModelFor(content, {status: "done", status_is_completed: true});
+  const first = renderReadingContent(content, model);
+  const results = first.findByClass("flowdesk-panel-task-results")[0];
+  assert.equal(results.children[0].textContent, "结果概览");
+  assert.deepEqual(results.children.slice(1).map(element => element.getAttribute("data-disclosure-key")), ["result:execution", "result:verification", "result:delivery"]);
+  assert.equal(disclosureByKey(first, "result:execution").open, true);
+  assert.equal(disclosureByKey(first, "result:verification").open, true);
+  assert.equal(disclosureByKey(first, "result:delivery").open, false);
+  assert.match(disclosureByKey(first, "result:execution").textContent, /近期执行摘要$/);
+  assert.deepEqual(first.findByClass("flowdesk-process-entry").map(entry => entry.children[1].textContent), [earlier.text, verification.text, execution.text, delivery.text]);
+  const cache = new ReadingStateCache();
+  disclosureByKey(first, "result:execution").open = false;
+  disclosureByKey(first, "process-records").open = true;
+  cache.capture("panel-task", first as unknown as HTMLElement);
+  const refreshed = renderReadingContent(content, model);
+  cache.restore("panel-task", refreshed as unknown as HTMLElement);
+  assert.equal(disclosureByKey(refreshed, "result:execution").open, false);
+  assert.equal(disclosureByKey(refreshed, "process-records").open, true);
+});
+
+test("the Task panel keeps unknown, contradictory and stale lifecycle observations in neutral reading mode", () => {
+  const content: TaskContent = readingContent([panelProgress], {execution: [section], verification: [], delivery: []});
+  const models = [
+    panelModelFor(content, {status: "custom", status_is_completed: true}),
+    panelModelFor(content, {status: "done", status_is_completed: false, is_blocked: true}),
+    panelModelFor(content, {status: "in-progress", status_is_completed: null}),
+    panelModelFor(content, {status: "in-progress", status_is_completed: false}, {stale: true}),
+  ];
+  for (const model of models) {
+    const root = renderReadingContent(content, model);
+    assert.equal(root.findByClass("flowdesk-panel-task-focus").length, 0);
+    assert.equal(root.findByClass("flowdesk-panel-task-results").length, 0);
+    assert.equal(disclosureByKey(root, "result:execution").open, false);
+    assert.ok(disclosureByKey(root, "panel-progress-history"));
   }
 });

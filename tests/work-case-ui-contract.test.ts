@@ -217,3 +217,13 @@ test("Progress 时间线与案卷重点层级均保持 Case scoped", () => {
   assert.match(styles, /\.flowdesk-case-dashboard \.flowdesk-case-record-group\.is-blockers\s*\{/);
   assert.match(styles, /\.flowdesk-case-dashboard \.flowdesk-case-record-group\.is-outcome\s*\{/);
 });
+
+test("Codex Case reading CSS scopes vertical progress and whole-row hover and keyboard focus", () => {
+  const shared = readFileSync(path.join(process.cwd(), "packages/dashboard-ui/styles.css"), "utf8");
+  const reading = shared.split("/* Codex Case reading surface. */")[1]?.split("/* Shared read-only context and memory views */")[0];
+  assert.ok(reading);
+  assert.ok([...reading.matchAll(/([^{}]+)\{/g)].every(([, selector]) => selector.includes(".flowdesk-case-reading")));
+  assert.match(reading, /\.flowdesk-case-short-grid,[^{]+\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(reading, /\.flowdesk-case-task-row:where\(:hover, :focus-visible\)/);
+  assert.match(reading, /\.flowdesk-case-task-row,[^{]+:focus-visible\s*\{\s*outline:\s*2px solid var\(--interactive-accent\)/);
+});

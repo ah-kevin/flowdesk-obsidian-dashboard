@@ -48,7 +48,8 @@ export interface WorkCasePresentation {
 }
 
 export function createWorkCasePresentation(
-  model: WorkCaseViewModel
+  model: WorkCaseViewModel,
+  { compact = false } = {}
 ): WorkCasePresentation {
   const total = model.tasks.counts.total;
   const completed = model.tasks.counts.completed;
@@ -57,9 +58,11 @@ export function createWorkCasePresentation(
   const history = grouped.history.map(taskPresentation);
   const active = model.tasks.counts.active;
   const caseStatus = (model.workCase.status ?? "").trim();
+  const displayedStatus = formatEntityStatus("case", model.workCase.status).label;
   const driftWarning =
     active !== null && active > 0 && isClosedCaseStatus(caseStatus)
-      ? `Case 状态为 ${caseStatus}，但仍有 ${active} 个 active Task；两者均按原始事实显示。`
+      ? compact ? `案卷${displayedStatus}，仍有 ${active} 个关联任务未结束。`
+        : `Case 状态为 ${caseStatus}，但仍有 ${active} 个 active Task；两者均按原始事实显示。`
       : "";
   const currentSource = model.current.raw?.source ?? null;
   const timestamp = formatWorkCaseTimestamp(
@@ -70,12 +73,12 @@ export function createWorkCasePresentation(
     header: {
       typeLabel: "WORK CASE",
       title: model.workCase.title,
-      status: formatEntityStatus("case", model.workCase.status).label,
+      status: displayedStatus,
       project: model.workCase.project || "未关联 Project",
       dateLabel: timestamp.label,
       dateTooltip: timestamp.tooltip,
       badges: [
-        ...(model.source.type === "session" ? ["legacy"] : []),
+        ...(model.source.type === "session" ? [compact ? "旧版案卷" : "legacy"] : []),
         ...(model.source.archived ? ["已归档"] : []),
       ],
       recoveryContext: [
@@ -106,9 +109,9 @@ export function createWorkCasePresentation(
             ? 0
             : Math.round((completed / total) * 100),
       counts: [
-        ["active", active],
-        ["blocked", model.tasks.counts.blocked],
-        ["archived", model.tasks.counts.archived],
+        [compact ? "未结束" : "active", active],
+        [compact ? "已阻塞" : "blocked", model.tasks.counts.blocked],
+        [compact ? "已归档" : "archived", model.tasks.counts.archived],
       ].map(([label, value]) => ({
         label: String(label),
         value: typeof value === "number" ? String(value) : "—",
@@ -142,6 +145,12 @@ export function createWorkCasePresentation(
     ].filter((group) => group.targets.length > 0),
     diagnostics: model.diagnostics,
   };
+}
+
+/** Empty and explicit absence values do not need an optional current item. */
+export function hasWorkCaseCurrentItem(value: string | null | undefined): value is string {
+  const text = value?.trim().replace(/[。.]+$/, "").replace(/^(\*{1,2})(.+)\1$/, "$2").replace(/[。.]+$/, "").trim();
+  return Boolean(text && !/^(?:无|暂无|无风险|无阻塞|无待处理(?:项)?|暂无待处理(?:项)?|none|n\/a|not applicable)$/i.test(text));
 }
 
 function progressDisplayText(text: string, timestamp: string | null): string {

@@ -480,3 +480,109 @@ test("model 存在与缺失两条路线都不重复渲染完整Case原文，恢�
   assert.equal(copied.length, 1);
   assert.match(copied[0], /Case独立原文读取时间：local-read/);
 });
+
+test("Codex Case keeps task actions specific to each row and completed work folded", () => {
+  const snapshot = structuredClone(canonical);
+  snapshot.tasks.items = [
+    { id: "Tasks/Preview.md", title: "实施计划", status: "in-progress", status_is_completed: false, archived: false, is_blocked: false, association_source: "canonical", relation_roles: ["parent"] },
+    { id: "Tasks/Reference.md", title: "上游约定", status: "open", status_is_completed: false, archived: false, is_blocked: false, association_source: "legacy", relation_roles: ["child"] },
+    { id: "Tasks/Archive.md", title: "历史工作", status: "done", status_is_completed: true, archived: true, is_blocked: false, association_source: "canonical" },
+  ];
+  snapshot.tasks.counts = { total: 3, active: 2, blocked: 0, archived: 1, completed: 1, by_status: { "in-progress": 1, open: 1, done: 1 } };
+  const opened: string[][] = [];
+  const root = new FakeElement();
+  const renderer = new WorkCaseDashboardRenderer({
+    fullSections: true,
+    canPreviewTask: (id) => id === "Tasks/Preview.md",
+    refresh() {},
+    openTask(id, from) { opened.push([id, from]); },
+    openCaseSource() {},
+    openRelated() {},
+  });
+  renderer.render(root as unknown as HTMLElement, {
+    casePath: snapshot.source.path,
+    model: createWorkCaseViewModel(snapshot, snapshot.source.path),
+    loadedAt: "2026-08-10T12:00:00+08:00",
+    staleReason: "",
+    error: "",
+    loading: false,
+  });
+
+  assert.equal(root.classes.has("flowdesk-case-reading"), true);
+  assert.equal(root.findByClass("flowdesk-case-kicker").length, 0);
+  const tasks = root.findByClass("flowdesk-case-tasks")[0];
+  assert.equal(tasks.findByClass("flowdesk-case-section-title")[0].text, "关联任务");
+  assert.equal(tasks.findByClass("flowdesk-case-section-count")[0].text, "3 项");
+  const history = tasks.findByClass("flowdesk-case-task-history")[0];
+  assert.equal(history.open, false);
+  assert.deepEqual(history.findByClass("flowdesk-case-task-title-text").map(row => row.text), ["历史工作"]);
+  const rows = tasks.findByClass("flowdesk-case-task-row");
+  assert.deepEqual(rows.map(row => row.attrs["aria-label"]), [
+    "预览任务正文：实施计划；关系：父任务",
+    "查看任务引用：上游约定；关系：子任务",
+    "查看任务引用：历史工作",
+  ]);
+  assert.ok(rows.every(row => row.tag === "button" && row.attrs.type === "button"));
+  assert.ok(rows.every(row => row.findByClass("flowdesk-case-task-arrow")[0].attrs["aria-hidden"] === "true"));
+  assert.deepEqual(tasks.findByClass("flowdesk-case-task-status").map(status => status.text), ["进行中", "待开始", "已归档"]);
+  assert.doesNotMatch(tasks.allText().join(" "), /\b(?:canonical|legacy|archived)\b/);
+  rows[0].click();
+  rows[1].click();
+  assert.deepEqual(opened, [["Tasks/Preview.md", "work-case"], ["Tasks/Reference.md", "work-case"]]);
+  renderer.reset(root as unknown as HTMLElement);
+  assert.equal(root.classes.has("flowdesk-case-reading"), false);
+});
+
+test("Codex Case hides empty optional progress, preserves uncertainty and keeps full reading and references", async () => {
+  const { createCaseContent } = await import("../src/case-content");
+  const snapshot = structuredClone(canonical);
+  snapshot.tasks.coverage.complete = false;
+  snapshot.current.blockers = "**无。**";
+  snapshot.current.pending = "未知，待核实";
+  snapshot.sections.blockers = [{ heading: "Blockers", level: 2, text: "无", source: { line_start: 50, line_end: 51 } }];
+  snapshot.related.docs = ["[[Notes/Docs/Demo|验收记录]]"];
+  const opened: string[] = [];
+  const root = new FakeElement();
+  const renderer = new WorkCaseDashboardRenderer({
+    fullSections: true,
+    refresh() {},
+    openTask() {},
+    openCaseSource() {},
+    openRelated(raw) { opened.push(raw); },
+  });
+  const caseContent = createCaseContent(snapshot.source.path, "## Context\n\n保留背景原文。", "local-read");
+  renderer.render(root as unknown as HTMLElement, {
+    casePath: snapshot.source.path,
+    model: createWorkCaseViewModel(snapshot, snapshot.source.path),
+    loadedAt: "2026-08-10T12:00:00+08:00",
+    staleReason: "",
+    error: "",
+    loading: false,
+    caseContent,
+  });
+
+  const current = root.findByClass("flowdesk-case-current")[0];
+  assert.equal(current.findByClass("is-blockers").length, 0);
+  assert.ok(current.allText().includes("未知，待核实"));
+  const observation = root.findByClass("flowdesk-case-observation")[0];
+  assert.equal(observation.open, false);
+  assert.equal(observation.classes.has("is-degraded"), true);
+  assert.ok(observation.allText().includes("关联读取不完整"));
+  assert.ok(root.allText().includes("已读取 0 项"));
+  assert.equal(root.findByClass("flowdesk-case-record")[0].findByClass("is-blockers").length, 0);
+  const outcome = root.findByClass("is-outcome")[0];
+  assert.equal(outcome.findByClass("flowdesk-case-record-heading").length, 0);
+  assert.ok(outcome.allText().includes("第一个 Outcome。"));
+  assert.ok(outcome.allText().includes("第二个 Outcome。"));
+  const background = root.findByClass("flowdesk-case-background")[0].findByClass("flowdesk-case-record-group")[0];
+  assert.equal(background.open, false);
+  assert.equal(background.findByClass("flowdesk-case-record-text")[0].text, caseContent.sections[0].text);
+
+  const related = root.findByClass("flowdesk-case-related")[0];
+  assert.ok(related.allText().includes("相关资料"));
+  const link = related.findByClass("flowdesk-case-related-link").find(item =>
+    item.findByClass("flowdesk-reference-title")[0].text === "验收记录");
+  assert.ok(link);
+  link.click();
+  assert.deepEqual(opened, ["[[Notes/Docs/Demo|验收记录]]"]);
+});

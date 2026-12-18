@@ -15,21 +15,57 @@ export function latestRecord(records: SnapshotBodySection[]): SnapshotBodySectio
         return null;
     return ordered[ordered.length - 1];
 }
+export type TaskPanelReadingMode = "open" | "active" | "blocked" | "done" | "cancel" | "unknown";
+
+export function taskPanelReadingMode(model: DashboardViewModel): TaskPanelReadingMode {
+    if (!model.observation.isTrustworthy || model.observation.isStale)
+        return "unknown";
+    const { status, statusIsCompleted, isBlocked } = model.currentTask;
+    const token = status.trim().toLowerCase();
+    if (statusIsCompleted === true)
+        return token === "done" ? "done" : token === "cancel" ? "cancel" : "unknown";
+    if (statusIsCompleted !== false || token === "done" || token === "cancel")
+        return "unknown";
+    if (isBlocked || token === "blocked")
+        return "blocked";
+    if (token === "in-progress" || token === "running")
+        return "active";
+    return token === "open" ? "open" : "unknown";
+}
+
+export function readTaskOverviewProgress(model: DashboardViewModel) {
+    return createTaskCurrentProgress(model.content, {
+        statusIsCompleted: model.currentTask.statusIsCompleted,
+        observedAt: model.observation.generatedAt,
+        observationHealthy: model.observation.isTrustworthy && !model.observation.isStale
+            && !model.diagnostics.some(diagnostic => /truncat|body_omitted|progress_omitted|response_too_large/i.test(diagnostic.code)),
+    });
+}
+
+export function renderChildCounts(container: HTMLElement, model: DashboardViewModel): void {
+    if (!model.currentTask.hasChildren) return;
+    const ended = model.children.filter(child => child.subtreeTerminal === true).length;
+    const gap = model.children.some(child => child.subtreeTerminal === null) ? " · 含未知状态" : "";
+    fdCreateDiv(container, {
+        cls: "flowdesk-overview-rollup",
+        text: `直接子任务：成功 ${model.rollup.childrenTrustedDone}/${model.children.length} · 已结束 ${ended}/${model.children.length}${gap}`,
+    });
+}
+
 export function renderTaskOverview(container: HTMLElement, model: DashboardViewModel, dependencies: {
     renderMarkdown(text: string, el: HTMLElement, taskId: string): Promise<void>;
     openSource(taskId: string, source: SnapshotSource, heading: string, text: string, event?: NavigationModifiers): Promise<void>;
     showSourceActions?: boolean;
 }): HTMLElement {
     const healthy = model.observation.isTrustworthy && !model.observation.isStale;
-    const current = createTaskCurrentProgress(model.content, { statusIsCompleted: model.currentTask.statusIsCompleted, observedAt: model.observation.generatedAt, observationHealthy: healthy && !model.diagnostics.some(d => /truncat|body_omitted|progress_omitted|response_too_large/i.test(d.code)) });
+    const current = readTaskOverviewProgress(model);
     const card = fdCreateDiv(container, { cls: "flowdesk-task-overview flowdesk-dashboard-section" });
     fdCreateDiv(card, { cls: "flowdesk-dashboard-section-title", text: model.currentTask.statusIsCompleted === true ? "结果概览" : model.currentTask.isBlocked ? "当前工作 · 有阻塞" : "当前工作" });
     const markdown = (parent: HTMLElement, text: string, cls: string, field?: string) => {
         const el = fdCreateDiv(parent, { cls: `${cls} markdown-rendered`, attr: field ? { "data-current-field": field } : {} });
         void dependencies.renderMarkdown(text, el, model.currentTask.id).catch(() => fdSetText(el, text));
     };
-    if (model.currentTask.hasChildren)
-        fdCreateDiv(card, { cls: "flowdesk-overview-rollup", text: `直接子任务：成功 ${model.rollup.childrenTrustedDone}/${model.children.length} · 已结束 ${model.children.filter(c => c.subtreeTerminal === true).length}/${model.children.length}${model.children.some(c => c.subtreeTerminal === null) ? " · 含未知状态" : ""}` });
+    renderChildCounts(card, model);
     if (!healthy)
         fdCreateDiv(card, { cls: "flowdesk-overview-gap", text: "当前观测不完整或已过期；以下内容仅供查阅，刷新后再判断当前工作。" });
     if (model.currentTask.statusIsCompleted === true) {
