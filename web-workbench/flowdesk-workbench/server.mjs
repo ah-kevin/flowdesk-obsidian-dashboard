@@ -19,6 +19,8 @@ import { createReviewHandler, isAdminReviewPage, isGuestReviewPath, openReviewSt
 import { createReviewDispatch } from '../flowdesk-review/dispatch.mjs';
 import { createAuthorPairing } from './author-pairing.mjs';
 import { createReaderImages, readerImagesRoute } from './reader-images.mjs';
+import { createEffectivenessReader } from './effectiveness.mjs';
+import { createStoragePreview } from './storage-preview.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const vault = await realpath(process.env.FLOWDESK_WORKBENCH_VAULT || process.env.OBSIDIAN_VAULT
@@ -46,6 +48,8 @@ const authorPairing = externalReviewEnabled || reviewStore.hasOpenExternalReview
   : null;
 const gallery = await openGallery(vault);
 const readerImages = createReaderImages(vault);
+const readEffectiveness = createEffectivenessReader(vault);
+const storagePreview = createStoragePreview();
 const maxNoteSize = 2 * 1024 * 1024;
 const publicFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -53,6 +57,8 @@ const publicFiles = new Map([
   ['/reader-annotations.js', ['reader-annotations.js', 'text/javascript; charset=utf-8']],
   ['/feedback-sender.js', ['feedback-sender.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/effectiveness.js', ['effectiveness.js', 'text/javascript; charset=utf-8']],
+  ['/effectiveness.css', ['effectiveness.css', 'text/css; charset=utf-8']],
   ['/external-review', ['external-review.html', 'text/html; charset=utf-8']],
   ['/external-review/', ['external-review.html', 'text/html; charset=utf-8']],
   ['/external-review.css', ['external-review.css', 'text/css; charset=utf-8']],
@@ -629,6 +635,22 @@ async function handleWorkbench(request, response) {
       if (readOnly && url.pathname === '/') return response.writeHead(302, { Location: '/pair' }).end();
       return json(response, 401, { code: 'author_pairing_required', error: '请先配对这个浏览器。' });
     }
+    if (url.pathname === '/api/effectiveness' || url.pathname === '/api/storage-preview') {
+      const site = request.headers['sec-fetch-site'];
+      const origin = request.headers.origin;
+      if (!localRequest(request, false) || site === 'same-site'
+        || (origin !== undefined && origin !== 'http://' + request.headers.host)) {
+        return json(response, 403, { error: '此功能仅可从本机工作台打开。' });
+      }
+      const storage = url.pathname === '/api/storage-preview';
+      if (storage ? request.method !== 'GET' : !readOnly) {
+        response.setHeader('Allow', storage ? 'GET' : 'GET, HEAD');
+        return json(response, 405, { error: '此功能仅提供读取。' });
+      }
+      if (storage && url.searchParams.size) return json(response, 400, { error: '存储预览不接受参数。' });
+      const { status, body } = storage ? await storagePreview.read() : await readEffectiveness(url.searchParams);
+      return json(response, status, body);
+    }
     if (url.pathname.startsWith(readerImagesRoute)) {
       return await readerImages.serveReaderImage(request, response, url.pathname);
     }
@@ -740,6 +762,7 @@ let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  storagePreview.close();
   server.close();
   if (process.connected) process.disconnect();
 }

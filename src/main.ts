@@ -155,13 +155,18 @@ export default class FlowDeskDashboardPlugin extends Plugin {
   private openingRepository = 0;
   private readonly openingMainDashboards = new Map<string,Promise<void>>();
   private atlasPreview?: AtlasPreview;
-  readonly workbench = new WorkbenchService(signal => prepareWorkbenchLaunch({
-    vaultRoot: this.resolveVaultRoot(),
-    pluginDir: this.manifest.dir ?? path.join(this.app.vault.configDir, "plugins", this.manifest.id),
-    settings: this.settings.workbench,
-    tasknotesEnv: this.settings.tasknotesEnv,
-    apiUrl: this.settings.apiUrl,
-  }, signal));
+  readonly workbench = new WorkbenchService(signal => {
+    let coreRoot: string | undefined;
+    try { coreRoot = this.findFlowDeskCore().root; } catch { /* Web views are usable without Core. */ }
+    return prepareWorkbenchLaunch({
+      vaultRoot: this.resolveVaultRoot(),
+      pluginDir: this.manifest.dir ?? path.join(this.app.vault.configDir, "plugins", this.manifest.id),
+      settings: this.settings.workbench,
+      tasknotesEnv: this.settings.tasknotesEnv,
+      apiUrl: this.settings.apiUrl,
+      coreRoot,
+    }, signal);
+  });
 
   openRepositoryMarkdown(absolutePath: string): Promise<RepositoryOpenResult> {
     return new RepositoryMarkdownOpener(this.repositoryOpenDependencies).open(absolutePath);
@@ -526,13 +531,17 @@ export default class FlowDeskDashboardPlugin extends Plugin {
 
   private resolveFlowDeskRoot(): string {
     this.coreResolution = null;
-    this.coreResolution = resolveCore({
+    this.coreResolution = this.findFlowDeskCore();
+    return this.coreResolution.root;
+  }
+
+  private findFlowDeskCore(): CoreResolution {
+    return resolveCore({
       mode: this.settings.coreMode ?? (this.settings.flowdeskRoot.trim() ? "fixed" : "installed"),
       fixedPath: expandHomePath(this.settings.flowdeskRoot.trim()),
       home: homedir(),
       workingDirectory: expandHomePath(this.settings.workingDirectory.trim()),
     });
-    return this.coreResolution.root;
   }
 
   vaultRoot(): string { return this.resolveVaultRoot(); }

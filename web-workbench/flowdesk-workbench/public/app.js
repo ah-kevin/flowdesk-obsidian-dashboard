@@ -315,6 +315,7 @@ function route(hash = location.hash) {
   const match = path.match(/^\/([^/]+)(?:\/(.+))?\/?$/);
   if (!match) return { section: 'unknown' };
   const [, section, encoded] = match;
+  if (section === 'effectiveness' && !encoded) return { section };
   if (section === 'project' && !encoded) return {
     section, view: params.get('view') === 'overview' ? 'overview' : 'read',
     heading: params.get('heading') || '',
@@ -385,6 +386,7 @@ function sidebar() {
       element('span', {}, 'FlowDesk')),
     element('nav', { className: 'primary-nav', 'aria-label': '工作台导航' },
       navItem('home', '工作台', 'home'),
+      navItem('effectiveness', '运行与效能', 'effectiveness'),
       element('div', { className: 'nav-section' },
         element('p', { className: 'nav-label' }, '项目'),
         workspaceProjectSelector(),
@@ -400,7 +402,7 @@ function sidebar() {
 
 function breadcrumbs() {
   const { section, id } = state.route;
-  const collectionName = section === 'doc-hub' ? '文档中心' : sections[section]?.name;
+  const collectionName = section === 'effectiveness' ? '运行与效能' : section === 'doc-hub' ? '文档中心' : sections[section]?.name;
   if (section === 'home') return element('nav', { className: 'breadcrumb', 'aria-label': '当前位置' }, element('span', { 'aria-current': 'page' }, '工作台'));
   const name = section === 'project' ? state.data?.project?.title || '项目' : collectionName || '页面';
   const title = id && lookup(section, id)?.title;
@@ -462,6 +464,9 @@ function render() {
   if (state.route.section === 'home') {
     title = '阶段工作台';
     main.append(homePage());
+  } else if (state.route.section === 'effectiveness') {
+    title = '运行与效能';
+    main.append(FlowDeskEffectiveness.page());
   } else if (state.error && (!state.data || waitingForProject)) {
     main.append(pageHeader(title), element('div', { className: 'panel load-error', role: 'alert' },
       emptyState('无法读取工作台', state.error),
@@ -1841,6 +1846,7 @@ function updateRefreshControl(control = app.querySelector('.workbench-refresh-co
 }
 
 function refreshPage() {
+  if (state.route?.section === 'effectiveness') return FlowDeskEffectiveness.reload();
   if (state.route?.section === 'home') return loadPeriod(true);
   return loadWorkbench({ refresh: true });
 }
@@ -1932,6 +1938,7 @@ async function loadWorkbench({ refresh = false } = {}) {
 }
 
 function refreshWhenVisible() {
+  if (state.route?.section === 'effectiveness') return;
   if (window.FlowDeskChoiceMenu.isOpen() || document.querySelector('.reader-feedback-panel:not([hidden]), .reader-feedback-dialog[open], .reader-feedback-editor')) return;
   if (document.visibilityState !== 'visible') return;
   const period = currentPeriodView();

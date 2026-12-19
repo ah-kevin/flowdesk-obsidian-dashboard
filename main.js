@@ -11517,6 +11517,7 @@ function workbenchReviewDataPath(canonicalVault, userHome = (0, import_os.homedi
   return (0, import_path.join)(userHome, ".flowdesk", "workbench", "review-data", vaultId);
 }
 async function prepareWorkbenchLaunch(input, signal) {
+  var _a;
   const { port, lanHost, nodePath, requirePairing, pairingKey } = normalizeWorkbenchSettings(input.settings);
   const entry = (0, import_path.resolve)(input.vaultRoot, input.pluginDir, "workbench-runtime", "flowdesk-workbench", "server.mjs");
   const info = await (0, import_promises3.stat)(entry).catch(() => void 0);
@@ -11550,6 +11551,7 @@ async function prepareWorkbenchLaunch(input, signal) {
       OBSIDIAN_VAULT: vault,
       TASKNOTES_API_URL: resolveTaskNotesApiUrl(input.apiUrl, auth.env),
       FLOWDESK_WORKBENCH_VAULT: vault,
+      FLOWDESK_WORKBENCH_CORE_ROOT: (_a = input.coreRoot) != null ? _a : "",
       FLOWDESK_WORKBENCH_PORT: String(port),
       FLOWDESK_WORKBENCH_LAN_HOST: lanHost,
       FLOWDESK_WORKBENCH_REQUIRE_PAIRING: requirePairing ? "1" : "0",
@@ -11881,12 +11883,18 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     this.openingMainDashboards = /* @__PURE__ */ new Map();
     this.workbench = new WorkbenchService((signal) => {
       var _a;
+      let coreRoot;
+      try {
+        coreRoot = this.findFlowDeskCore().root;
+      } catch (e) {
+      }
       return prepareWorkbenchLaunch({
         vaultRoot: this.resolveVaultRoot(),
         pluginDir: (_a = this.manifest.dir) != null ? _a : path8.join(this.app.vault.configDir, "plugins", this.manifest.id),
         settings: this.settings.workbench,
         tasknotesEnv: this.settings.tasknotesEnv,
-        apiUrl: this.settings.apiUrl
+        apiUrl: this.settings.apiUrl,
+        coreRoot
       }, signal);
     });
   }
@@ -12266,15 +12274,18 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     return view instanceof FlowDeskDashboardView ? view : null;
   }
   resolveFlowDeskRoot() {
-    var _a;
     this.coreResolution = null;
-    this.coreResolution = resolveCore({
+    this.coreResolution = this.findFlowDeskCore();
+    return this.coreResolution.root;
+  }
+  findFlowDeskCore() {
+    var _a;
+    return resolveCore({
       mode: (_a = this.settings.coreMode) != null ? _a : this.settings.flowdeskRoot.trim() ? "fixed" : "installed",
       fixedPath: expandHomePath(this.settings.flowdeskRoot.trim()),
       home: (0, import_os2.homedir)(),
       workingDirectory: expandHomePath(this.settings.workingDirectory.trim())
     });
-    return this.coreResolution.root;
   }
   vaultRoot() {
     return this.resolveVaultRoot();

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import type { NetworkInterfaceInfoIPv4 } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
@@ -9,12 +11,14 @@ import {
   isWorkbenchPairingKey,
   normalizeWorkbenchSettings,
   parseWorkbenchPort,
+  prepareWorkbenchLaunch,
   workbenchLanAddresses,
   workbenchReviewDataPath,
   WORKBENCH_LAN_BIND_HOST,
   WorkbenchService,
   type WorkbenchLaunch,
 } from "../src/web-workbench";
+import { updateCapabilities } from "./support/owned-environment";
 
 const launch: WorkbenchLaunch = {
   executable: "node", entry: "server.mjs", env: {}, port: 4327, lanHost: WORKBENCH_LAN_BIND_HOST, requirePairing: true,
@@ -87,6 +91,36 @@ test("review data path is specific to the canonical Vault and independent of the
   const hash = createHash("sha256").update(vault).digest("hex");
   assert.equal(workbenchReviewDataPath(vault, "/user"), path.join("/user", ".flowdesk", "workbench", "review-data", hash));
   assert.notEqual(workbenchReviewDataPath(vault, "/user"), workbenchReviewDataPath(vault + " 2", "/user"));
+});
+
+test("Workbench launch passes the resolved Core root and also works when no Core is available", async t => {
+  const vault = await realpath(await mkdtemp(path.join(tmpdir(), "flowdesk-workbench-launch-")));
+  t.after(() => rm(vault, { recursive: true, force: true }));
+  const pluginDir = ".obsidian/plugins/flowdesk-dashboard";
+  const runtime = path.join(vault, pluginDir, "workbench-runtime", "flowdesk-workbench");
+  await mkdir(runtime, { recursive: true });
+  await writeFile(path.join(runtime, "server.mjs"), "");
+  const stateHome = path.join(vault, "flowdesk-state");
+  const node = await realpath(process.execPath);
+  updateCapabilities(process.env.FLOWDESK_TEST_CAPS!, data => {
+    data.commands.push({ executable: node, args: ["--version"], cwd: process.cwd() });
+  });
+  const input = {
+    vaultRoot: vault,
+    pluginDir,
+    settings: normalizeWorkbenchSettings({ nodePath: node }),
+    tasknotesEnv: JSON.stringify({ PATH: process.env.PATH ?? "", FLOWDESK_STATE_HOME: stateHome,
+      FLOWDESK_WORKBENCH_CORE_ROOT: "/not-the-resolved-root", TASKNOTES_API_TOKEN: "", TASKNOTES_AUTH_TOKEN: "" }),
+    apiUrl: "",
+  };
+  const signal = new AbortController().signal;
+  const absent = await prepareWorkbenchLaunch(input, signal);
+  assert.equal(absent.env.FLOWDESK_WORKBENCH_CORE_ROOT, "");
+  assert.equal(absent.env.FLOWDESK_STATE_HOME, stateHome);
+  assert.equal(absent.env.FLOWDESK_WORKBENCH_VAULT, vault);
+  const coreRoot = path.join(vault, "resolved-core");
+  const resolved = await prepareWorkbenchLaunch({ ...input, coreRoot }, signal);
+  assert.equal(resolved.env.FLOWDESK_WORKBENCH_CORE_ROOT, coreRoot);
 });
 
 test("only an owned child with the configured listeners can report readiness and be restarted", async t => {

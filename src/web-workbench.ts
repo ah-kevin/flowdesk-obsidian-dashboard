@@ -77,6 +77,7 @@ export async function prepareWorkbenchLaunch(input: {
   settings: WorkbenchSettings;
   tasknotesEnv: string;
   apiUrl: string;
+  coreRoot?: string;
 }, signal: AbortSignal): Promise<WorkbenchLaunch> {
   const { port, lanHost, nodePath, requirePairing, pairingKey } = normalizeWorkbenchSettings(input.settings);
   const entry = resolve(input.vaultRoot, input.pluginDir, "workbench-runtime", "flowdesk-workbench", "server.mjs");
@@ -102,6 +103,7 @@ export async function prepareWorkbenchLaunch(input: {
       OBSIDIAN_VAULT: vault,
       TASKNOTES_API_URL: resolveTaskNotesApiUrl(input.apiUrl, auth.env),
       FLOWDESK_WORKBENCH_VAULT: vault,
+      FLOWDESK_WORKBENCH_CORE_ROOT: input.coreRoot ?? "",
       FLOWDESK_WORKBENCH_PORT: String(port),
       FLOWDESK_WORKBENCH_LAN_HOST: lanHost,
       FLOWDESK_WORKBENCH_REQUIRE_PAIRING: requirePairing ? "1" : "0",
