@@ -9,3 +9,4 @@ export * from "./readonly-body-renderer.js";
 export * from "./memory-panel.js";
 export * from "./association-overview.js";
 export { panelIcon } from "./panel-elements.js";
+export * from "./panel-activity.js";

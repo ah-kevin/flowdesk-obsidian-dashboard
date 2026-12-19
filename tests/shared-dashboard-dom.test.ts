@@ -368,3 +368,52 @@ test("context puts changed project notes before personal groups without fetching
   await root.findByClass("flowdesk-memory-entry-open")[0].click();
   assert.deepEqual(refs, [projectEntry.ref]);
 });
+
+test("panel activity keeps the last observation separate from Task completion", () => {
+  const root = new NativeElement();
+  const panel = root as unknown as HTMLElement;
+  shared.renderPanelActivity(panel);
+  shared.renderPanelActivity(panel, { workers: [] });
+  assert.equal(root.children.length, 0);
+  const at = "2025-01-01T22:31:00Z";
+  shared.renderPanelActivity(panel, {
+    current: { state: "waiting", at },
+    workers: [
+      { label: "<img src=x>", state: "idle" },
+      { label: "二", state: "ended" },
+      { label: "三", state: "stale", at },
+      { label: "四", state: "interrupted" },
+      { label: "五", state: "error" },
+      { label: "六", state: "unknown", at: "invalid" },
+      { label: "七", state: "working" },
+    ],
+  });
+  const summary = root.querySelectorAll("summary")[0];
+  assert.match(summary.textContent, /最近观测.*可能需确认.*Worker 62 待核$/);
+  assert.match(summary.attrs["aria-label"], /当前会话最近观测可能需确认.*，直属 Worker 6，2 待核/);
+  assert.equal(root.querySelectorAll("details")[0].attrs.open, undefined);
+  assert.equal(root.findByClass("flowdesk-activity-worker").length, 6);
+  assert.equal(root.querySelectorAll("time").length, 2);
+  assert.equal(root.querySelectorAll("time")[0].attrs.datetime, new Date(at).toISOString());
+  assert.match(root.textContent, /<img src=x>空闲.*会话已结束.*观测已过期.*已中断.*出错.*未观察到/);
+  assert.doesNotMatch(root.textContent, /工作中|完成|Invalid Date/);
+  assert.equal(root.querySelectorAll("img").length, 0);
+});
+
+test("panel activity without workers is a noninteractive observation", () => {
+  const root = new NativeElement();
+  shared.renderPanelActivity(root as unknown as HTMLElement, { current: { state: "working" } });
+  assert.match(root.textContent, /最近观测工作中/);
+  assert.equal(root.querySelectorAll("details").length, 0);
+});
+
+
+test("the collapsed Worker count highlights possible confirmation only when observed", () => {
+  for (const state of ["waiting", "working"] as const) {
+    const root = new NativeElement();
+    shared.renderPanelActivity(root as unknown as HTMLElement, { workers: [{ label: "一", state }] });
+    const summary = root.querySelectorAll("summary")[0];
+    assert.equal(summary.attrs["aria-label"], state === "waiting" ? "直属 Worker 1，1 待核" : "直属 Worker 1");
+    assert.equal(summary.findByClass("flowdesk-activity-attention").length, state === "waiting" ? 1 : 0);
+  }
+});

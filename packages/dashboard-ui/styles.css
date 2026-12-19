@@ -3539,3 +3539,31 @@ body .flowdesk-dashboard-settings .setting-item-control input:not([type="checkbo
   .flowdesk-ring-value { min-width: 62px; padding: 8px; }
   .flowdesk-ring-value .flowdesk-ring-count, .flowdesk-dashboard :is(.flowdesk-panel-next, .flowdesk-panel-notice) > .markdown-rendered { font-size: 14px; }
 }
+
+.flowdesk-panel-activity {
+  color: var(--fd-dim);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.flowdesk-panel-activity > summary { cursor: pointer; }
+.flowdesk-panel-activity :is(span, time) {
+  display: inline-block;
+  margin-inline-end: 6px;
+  max-width: 100%;
+}
+.flowdesk-panel-activity .flowdesk-activity-count,
+.flowdesk-panel-activity .flowdesk-activity-count > :last-child { margin-inline-end: 0; }
+.flowdesk-activity-attention { color: var(--fd-amber); font-weight: 600; }
+.flowdesk-activity-worker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding-block: 3px;
+  border-top: 1px solid var(--fd-line);
+}
+.flowdesk-activity-worker bdi { flex: 1 1 8em; min-width: 0; padding-inline-end: 8px; }
+.flowdesk-panel-activity time { font-variant-numeric: tabular-nums; }
+.flowdesk-panel-activity [data-state="working"] { color: var(--fd-blue); }
+.flowdesk-panel-activity :is([data-state="waiting"], [data-state="interrupted"]) { color: var(--fd-amber); }
+.flowdesk-panel-activity [data-state="error"] { color: var(--fd-red); }
