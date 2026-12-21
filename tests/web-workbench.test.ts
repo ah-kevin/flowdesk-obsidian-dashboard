@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import type { NetworkInterfaceInfoIPv4 } from "node:os";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -96,10 +96,7 @@ test("review data path is specific to the canonical Vault and independent of the
 test("Workbench launch passes the resolved Core root and also works when no Core is available", async t => {
   const vault = await realpath(await mkdtemp(path.join(tmpdir(), "flowdesk-workbench-launch-")));
   t.after(() => rm(vault, { recursive: true, force: true }));
-  const pluginDir = ".obsidian/plugins/flowdesk-dashboard";
-  const runtime = path.join(vault, pluginDir, "workbench-runtime", "flowdesk-workbench");
-  await mkdir(runtime, { recursive: true });
-  await writeFile(path.join(runtime, "server.mjs"), "");
+  const prepareRuntime = async () => path.join(vault, "server.mjs");
   const stateHome = path.join(vault, "flowdesk-state");
   const node = await realpath(process.execPath);
   updateCapabilities(process.env.FLOWDESK_TEST_CAPS!, data => {
@@ -107,19 +104,18 @@ test("Workbench launch passes the resolved Core root and also works when no Core
   });
   const input = {
     vaultRoot: vault,
-    pluginDir,
     settings: normalizeWorkbenchSettings({ nodePath: node }),
     tasknotesEnv: JSON.stringify({ PATH: process.env.PATH ?? "", FLOWDESK_STATE_HOME: stateHome,
       FLOWDESK_WORKBENCH_CORE_ROOT: "/not-the-resolved-root", TASKNOTES_API_TOKEN: "", TASKNOTES_AUTH_TOKEN: "" }),
     apiUrl: "",
   };
   const signal = new AbortController().signal;
-  const absent = await prepareWorkbenchLaunch(input, signal);
+  const absent = await prepareWorkbenchLaunch(input, signal, prepareRuntime);
   assert.equal(absent.env.FLOWDESK_WORKBENCH_CORE_ROOT, "");
   assert.equal(absent.env.FLOWDESK_STATE_HOME, stateHome);
   assert.equal(absent.env.FLOWDESK_WORKBENCH_VAULT, vault);
   const coreRoot = path.join(vault, "resolved-core");
-  const resolved = await prepareWorkbenchLaunch({ ...input, coreRoot }, signal);
+  const resolved = await prepareWorkbenchLaunch({ ...input, coreRoot }, signal, prepareRuntime);
   assert.equal(resolved.env.FLOWDESK_WORKBENCH_CORE_ROOT, coreRoot);
 });
 
@@ -163,7 +159,7 @@ test("reports an occupied port without attempting to stop the existing listener"
   runs[0].child.emit("exit", 1, null);
   await starting;
   assert.equal(service.status.kind, "error");
-  assert.match(service.status.message, /4327 已被占用/);
+  assert.match(service.status.message, /4327 已被占用.*旧版.*停止.*启动/);
   await service.stop();
   assert.deepEqual(runs[0].signals, []);
 });

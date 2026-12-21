@@ -1,10 +1,11 @@
 import { execFile, spawn, type ChildProcess } from "child_process";
 import { createHash } from "crypto";
-import { realpath, stat } from "fs/promises";
+import { realpath } from "fs/promises";
 import { isIPv4 } from "net";
 import { homedir, networkInterfaces } from "os";
-import { dirname, isAbsolute, join, resolve } from "path";
+import { dirname, isAbsolute, join } from "path";
 import { promisify } from "util";
+import { ensureWorkbenchRuntime } from "./workbench-runtime";
 import { resolveSnapshotEnv } from "./login-shell-path";
 import { resolveTaskNotesApiUrl, resolveTaskNotesAuth } from "./tasknotes-auth";
 
@@ -73,16 +74,12 @@ export interface WorkbenchLaunch {
 
 export async function prepareWorkbenchLaunch(input: {
   vaultRoot: string;
-  pluginDir: string;
   settings: WorkbenchSettings;
   tasknotesEnv: string;
   apiUrl: string;
   coreRoot?: string;
-}, signal: AbortSignal): Promise<WorkbenchLaunch> {
+}, signal: AbortSignal, prepareRuntime: () => Promise<string> = ensureWorkbenchRuntime): Promise<WorkbenchLaunch> {
   const { port, lanHost, nodePath, requirePairing, pairingKey } = normalizeWorkbenchSettings(input.settings);
-  const entry = resolve(input.vaultRoot, input.pluginDir, "workbench-runtime", "flowdesk-workbench", "server.mjs");
-  const info = await stat(entry).catch(() => undefined);
-  if (!info?.isFile()) throw new Error("缺少 Web 工作台运行文件。请安装包含 workbench-runtime 的 FlowDesk Dashboard 插件包。");
   if (nodePath && (!isAbsolute(nodePath) || nodePath.includes("\0"))) {
     throw new Error("请输入 Node.js 可执行文件的绝对路径。");
   }
@@ -95,6 +92,7 @@ export async function prepareWorkbenchLaunch(input: {
   }).catch(() => { throw new Error("无法运行 Node.js。请安装 Node.js 22 或以上，或填写可执行文件的绝对路径。"); });
   const version = /^v(\d+)\.\d+\.\d+(?:[-+][\w.-]+)?$/.exec(stdout.trim());
   if (!version || Number(version[1]) < 22) throw new Error("Web 工作台需要 Node.js 22 或以上。请检查 Node.js 路径。");
+  const entry = await prepareRuntime();
   const reviewData = workbenchReviewDataPath(vault);
   return {
     executable, entry, port, lanHost, requirePairing,
@@ -123,10 +121,10 @@ type Startup = { kind: "ready" | "cancelled" } | { kind: "failed"; message: stri
 type ChildExit = { code: number | null; signal: NodeJS.Signals | null };
 
 function startError(code: unknown, config: WorkbenchLaunch): string {
-  if (code === "EADDRINUSE") return `端口 ${config.port} 已被占用。请更换端口，或从原服务停止它。`;
+  if (code === "EADDRINUSE") return `端口 ${config.port} 已被占用。若旧版工作台仍在运行，请从原入口停止，再从更新后的 Dashboard 启动并刷新页面。其他服务占用时请更换端口。`;
   if (code === "EACCES") return `系统拒绝监听端口 ${config.port}。请检查端口权限或更换端口。`;
   if (code === "EADDRNOTAVAIL") return `系统无法监听 ${config.lanHost || "127.0.0.1"}:${config.port}。请检查本机网络设置后重试。`;
-  if (code === "ERR_MODULE_NOT_FOUND") return "Web 工作台运行依赖缺失。请重新安装完整的 Dashboard 插件包。";
+  if (code === "ERR_MODULE_NOT_FOUND") return "Web 工作台运行依赖缺失。请重新安装 Dashboard 后重新加载插件。";
   return "Web 工作台无法启动。请检查运行文件、Vault 和评审数据目录后重试。";
 }
 

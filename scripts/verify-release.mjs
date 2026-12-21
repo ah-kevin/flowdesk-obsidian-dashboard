@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { packWorkbenchRuntime } from "./build-workbench-runtime.mjs";
 
 export const REQUIRED_RELEASE_FILES = [
   "main.js",
@@ -36,6 +37,14 @@ export function verifyRelease(options = {}) {
     }
     if (statSync(target).size === 0) {
       errors.push(`${file} is empty`);
+    }
+  }
+
+  if (!errors.length) {
+    const { id, payload } = packWorkbenchRuntime(root);
+    const main = readFileSync(path.join(root, "main.js"), "utf8");
+    if (!main.includes(id) || !main.includes(payload)) {
+      errors.push("main.js and workbench-runtime do not match. Run npm run build.");
     }
   }
 

@@ -6,14 +6,14 @@
   "main": "main.js",
   "scripts": {
     "test": "node tests/run-tests.mjs",
-    "build": "node scripts/build-reading-styles.mjs && node scripts/build-dashboard-ui.mjs && npm run build:workbench && esbuild src/main.ts --bundle --external:obsidian --platform=node --target=es2018 --format=cjs --outfile=main.js",
+    "build": "node scripts/build-reading-styles.mjs && node scripts/build-dashboard-ui.mjs && node scripts/build-plugin.mjs",
     "build:workbench": "node scripts/build-workbench-runtime.mjs",
     "test:workbench": "node --test web-workbench/flowdesk-workbench/tests/*.test.mjs web-workbench/flowdesk-review/tests/*.test.mjs",
     "build:ui": "node scripts/build-dashboard-ui.mjs",
-    "dev": "esbuild src/main.ts --bundle --external:obsidian --platform=node --target=es2018 --format=cjs --outfile=main.js --watch",
+    "dev": "node scripts/build-plugin.mjs --watch",
     "typecheck": "tsc --noEmit",
     "check:syntax": "node -c main.js",
-    "release:verify": "node scripts/verify-release.mjs",
+    "release:verify": "node scripts/verify-release.mjs && node --test tests/brat-runtime.test.mjs",
     "release:package": "node scripts/package-release.mjs",
     "release:prepare": "node scripts/prepare-release.mjs",
     "test:release": "node --test tests/auto-release.test.mjs"

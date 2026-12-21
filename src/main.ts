@@ -155,12 +155,30 @@ export default class FlowDeskDashboardPlugin extends Plugin {
   private openingRepository = 0;
   private readonly openingMainDashboards = new Map<string,Promise<void>>();
   private atlasPreview?: AtlasPreview;
-  readonly workbench = new WorkbenchService(signal => {
+
+  private async workbenchUpdateNotice(): Promise<string | undefined> {
+    const { dir, version } = this.manifest;
+    if (!dir) return;
+    const unavailable = "无法核对 Dashboard 安装版本。请确认更新完成后重新加载插件。";
+    try {
+      const installed: unknown = JSON.parse(await this.app.vault.adapter.read(dir + "/manifest.json"));
+      if (!installed || typeof installed !== "object" || !("version" in installed)
+        || typeof installed.version !== "string" || !installed.version) return unavailable;
+      if (installed.version !== version) {
+        return `当前加载的是 Dashboard ${version}，已安装 ${installed.version}。请停止旧工作台，重新加载 Dashboard，再启动工作台并刷新页面。`;
+      }
+    } catch {
+      return unavailable;
+    }
+  }
+
+  readonly workbench = new WorkbenchService(async signal => {
+    const notice = await this.workbenchUpdateNotice();
+    if (notice) throw new Error(notice);
     let coreRoot: string | undefined;
     try { coreRoot = this.findFlowDeskCore().root; } catch { /* Web views are usable without Core. */ }
     return prepareWorkbenchLaunch({
       vaultRoot: this.resolveVaultRoot(),
-      pluginDir: this.manifest.dir ?? path.join(this.app.vault.configDir, "plugins", this.manifest.id),
       settings: this.settings.workbench,
       tasknotesEnv: this.settings.tasknotesEnv,
       apiUrl: this.settings.apiUrl,
@@ -301,10 +319,15 @@ export default class FlowDeskDashboardPlugin extends Plugin {
     else if (notifySuccess && action === "stop" && status.kind === "stopped") new Notice("Web 工作台已停止。");
   }
 
-  openWorkbench(): void {
+  async openWorkbench(): Promise<void> {
+    const notice = await this.workbenchUpdateNotice();
+    if (notice) {
+      new Notice(notice);
+      return;
+    }
     const status = this.workbench.status;
     if (status.kind !== "running") {
-      new Notice("请先启动 Web 工作台。");
+      new Notice(status.kind === "error" ? status.message : "请先启动 Web 工作台。若旧版仍在运行，请先从原入口停止它。");
       return;
     }
     window.open(`http://127.0.0.1:${status.port}/`, "_blank", "noopener,noreferrer");

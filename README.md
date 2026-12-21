@@ -116,7 +116,9 @@ Case 正文中的 `![[Tasks.base#Session关联任务]]` 会按该 Case 文件名
 
 在 Markdown 正文划选后，可以从「本次批注」删除单条、清空，或保存草稿到当前浏览器。刷新工作台时会保留本次尚在输入的批注或改文建议。发送面板按 Codex A（main）、B、C 列出 FlowDesk 已登记且经本机核实的会话。确认发送时，服务保存回执并交由 FlowDesk 向所选环境的会话投递。明确未送出时可以重新选择会话并投递原回执，或开始新批注。回执和投递状态保存在 `~/.flowdesk/workbench/review-data/<Vault 标识>/`。
 
-本地开发先运行 `npm ci`，再运行 `npm run build`。安装本地构建时，`main.js`、`manifest.json`、`styles.css` 以及生成的 `workbench-runtime/` 目录放在同一个插件目录。可通过 `npm run test:workbench` 运行工作台服务测试。ZIP 打包会带上生成的后台和静态文件。
+首次启动工作台时，Dashboard 从 `main.js` 释放配套的前端、服务和依赖到 `~/.flowdesk/workbench/runtime/<内容摘要>/`。再次启动会逐文件校验并复用，普通加载插件时不解压。不同内容使用独立目录。插件保留旧目录，不会替换正在使用的文件。若提示缓存损坏，先停止使用该版本的工作台，仅移走提示中的摘要目录，再启动工作台。请保留旁边的 `review-data/`，其中有评审和配对数据。
+
+本地开发先运行 `npm ci`，再运行 `npm run build`。工作台源码变化后重新构建，让 `main.js` 与 ZIP 里的 `workbench-runtime/` 保持一致。`npm run dev` 启动时会打包工作台，随后监听插件源码。`npm run test:workbench` 运行服务测试，`npm run release:verify` 还会在临时目录中仅安装三个插件文件，用本机回环地址实测启动、升级和缓存异常。
 
 ## 运行与效能
 
@@ -232,14 +234,16 @@ Release 必需文件：
 BRAT 更新依赖仓库中的 `manifest.json`、`main.js`、`styles.css` 和 `versions.json`。
 如果使用 release 资产分发，保持 GitHub Release 的 tag 与 `manifest.json` 版本一致。
 
-使用 Web 工作台时，请安装完整的 GitHub Release ZIP，其中包含 `workbench-runtime/` 和后台依赖。
+使用含内置工作台的新版本时，BRAT 安装的 `main.js`、`manifest.json` 和 `styles.css` 已足够。确保本机有 Node.js 22 或以上，无需另下 ZIP、复制旧运行目录或安装 npm 依赖。
+
+更新后，若旧工作台仍在运行，先从原入口停止它。确认 Dashboard 已重新加载（必要时禁用后再启用插件），再在设置中启动 Web 工作台，刷新原浏览器页面。若提示端口被占用，请确认原服务已停止。其他程序占用时可换端口。原插件配置和配对设置继续使用。
 
 ## 手动安装
 
 适合不使用 BRAT 的用户：
 
 1. 从 GitHub Release 下载 `flowdesk-dashboard-<version>.zip`，或下载
-   `main.js`、`manifest.json`、`styles.css`、`versions.json`。
+   `main.js`、`manifest.json`、`styles.css`。
 2. 在目标 vault 中创建插件目录：
 
    ```bash
@@ -252,7 +256,6 @@ BRAT 更新依赖仓库中的 `manifest.json`、`main.js`、`styles.css` 和 `ve
    .obsidian/plugins/flowdesk-dashboard/main.js
    .obsidian/plugins/flowdesk-dashboard/manifest.json
    .obsidian/plugins/flowdesk-dashboard/styles.css
-   .obsidian/plugins/flowdesk-dashboard/versions.json
    ```
 
 4. 重启 Obsidian 或刷新第三方插件列表，启用 **FlowDesk Dashboard**。

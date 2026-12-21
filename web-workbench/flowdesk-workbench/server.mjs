@@ -38,6 +38,20 @@ if (configuredLan && configuredLan !== '0.0.0.0' && !privateIPv4(configuredLan))
 const lanHost = configuredLan ? '0.0.0.0' : '';
 const dataDir = resolve(process.env.FLOWDESK_WORKBENCH_REVIEW_DATA || process.env.FLOWDESK_REVIEW_DATA
   || join(root, '.review-data', createHash('sha256').update(vault).digest('hex')));
+// Claim the port before initializing shared review or pairing data on upgrade.
+const starting = (_request, response) => response.writeHead(503, { 'Retry-After': '1' }).end();
+const server = createServer(starting);
+let activePort;
+try {
+  activePort = await listen(server, port, lanHost || '127.0.0.1');
+} catch (error) {
+  if (process.connected) await new Promise(done => process.send({
+    type: 'flowdesk-workbench-start-error', code: error.code || 'START_FAILED', errorMessage: error.message,
+  }, done));
+  server.close();
+  throw error;
+}
+
 const reviewStore = await openReviewStore({ vaultDir: vault, dataDir, defaultMode: 'live' });
 const dispatch = createReviewDispatch({ vaultDir: vault, dataDir });
 const externalReviewEnabled = process.env.FLOWDESK_WORKBENCH_REQUIRE_PAIRING === '1';
@@ -742,18 +756,8 @@ function listen(server, port, host) {
   });
 }
 
-const server = createServer(handleWorkbench);
-let activePort;
-try {
-  activePort = await listen(server, port, lanHost || '127.0.0.1');
-} catch (error) {
-  if (process.connected) await new Promise(done => process.send({
-    type: 'flowdesk-workbench-start-error', code: error.code || 'START_FAILED', errorMessage: error.message,
-  }, done));
-  server.close();
-  throw error;
-}
-
+server.off('request', starting);
+server.on('request', handleWorkbench);
 console.log('FlowDesk 工作台 http://127.0.0.1:' + activePort);
 console.log('评审数据 ' + dataDir);
 if (lanHost) console.log('局域网监听 ' + lanHost + ':' + activePort);
