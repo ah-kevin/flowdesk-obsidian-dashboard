@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { TestElement } from "./support/dom";
+import { ReadingStateCache } from "../src/reading-state";
 import { WorkCaseDashboardRenderer } from "../src/work-case-renderer";
 import { createWorkCaseViewModel } from "../src/work-case-model";
 
@@ -16,7 +18,7 @@ const canonical = JSON.parse(
 class FakeElement {
   ownerDocument:any={createElement:(tag:string)=>new FakeElement(tag)};
   classList={add:(...names:string[])=>{for(const name of names)this.classes.add(name);},remove:(...names:string[])=>{for(const name of names)this.classes.delete(name);},contains:(name:string)=>this.classes.has(name)};
-  style = { setProperty(_name: string, _value: string) {} };
+  style = { width: "", setProperty(_name: string, _value: string) {} };
   children: FakeElement[] = [];
   classes = new Set<string>();
   listeners = new Map<string, Array<() => void>>();
@@ -514,12 +516,14 @@ test("Codex Case keeps task actions specific to each row and completed work fold
   assert.equal(root.findByClass("flowdesk-case-kicker").length, 0);
   const tasks = root.findByClass("flowdesk-case-tasks")[0];
   assert.equal(tasks.findByClass("flowdesk-case-section-title")[0].text, "关联任务");
-  assert.equal(tasks.findByClass("flowdesk-case-section-count")[0].text, "共 3 项");
+  assert.equal(tasks.findByClass("flowdesk-case-section-count")[0].text, "已结束 1 / 3");
   assert.equal(root.findByClass("flowdesk-session-kind")[0].textContent, "执行 Case");
   assert.equal(root.findByClass("flowdesk-case-heading")[0].textContent, snapshot.work_case.title);
   assert.equal(root.findByClass("flowdesk-case-status")[0].text, "进行中");
-  assert.equal(root.findByClass("flowdesk-panel-case-progress").length, 1);
-  assert.equal(root.findByClass("flowdesk-ring-count")[0].text, "1 / 3");
+  assert.equal(root.findByClass("flowdesk-panel-case-progress").length, 0);
+  const track = tasks.findByClass("read-track")[0];
+  assert.equal(track.attrs["aria-hidden"], "true");
+  assert.equal(track.children[0].style.width, "33%");
   assert.equal(root.findByClass("flowdesk-case-recent-progress")[0].open, false);
   assert.equal(root.findByClass("flowdesk-case-recent-progress")[0].attrs["data-disclosure-key"], "case-progress");
   assert.equal(root.findByClass("flowdesk-case-observation")[0].findByClass("flowdesk-case-task-counts").length, 1);
@@ -572,14 +576,18 @@ test("Codex Case hides empty optional progress, preserves uncertainty and keeps 
   });
 
   const current = root.findByClass("flowdesk-case-current")[0];
-  assert.deepEqual(current.findByClass("flowdesk-panel-notice").map(item => item.attrs["data-kind"]), ["pending"]);
-  assert.equal(current.findByClass("flowdesk-panel-ring").length, 0);
+  assert.equal(current.findByClass("story-ask").length, 1);
+  assert.equal(current.findByClass("story-stop").length, 0);
+  assert.equal(current.findByClass("story-next").length, 0);
+  assert.match(current.findByClass("flowdesk-case-next")[0].textContent, /待核.*完成 contract/);
+  assert.equal(root.findByClass("read-track").length, 0);
   assert.ok(current.allText().includes("未知，待核实"));
   const observation = root.findByClass("flowdesk-case-observation")[0];
   assert.equal(observation.open, false);
   assert.equal(observation.classes.has("is-degraded"), true);
   assert.ok(observation.allText().includes("关联读取不完整"));
-  assert.ok(root.allText().includes("已读取 0 项"));
+  assert.ok(root.allText().includes("读取不完整"));
+  assert.ok(!root.allText().includes("暂无关联任务"));
   assert.equal(root.findByClass("flowdesk-case-record")[0].findByClass("is-blockers").length, 0);
   const outcome = root.findByClass("is-outcome")[0];
   assert.equal(outcome.findByClass("flowdesk-case-record-heading").length, 0);
@@ -622,7 +630,9 @@ test("Codex Case keeps stale Next historical and preserves unabridged progress a
   const current = root.findByClass("flowdesk-case-current")[0];
   assert.equal(root.findByClass("flowdesk-session-kind")[0].textContent, "背景 Case");
   assert.equal(current.findByClass("flowdesk-case-stale-warning")[0].text, "仅保留上次观测");
-  assert.equal(current.findByClass("flowdesk-panel-notice").length, 0);
+  assert.equal(current.findByClass("story").length, 0);
+  assert.equal(root.findByClass("read-track").length, 0);
+  assert.equal(root.findByClass("case-purpose")[0].open, false);
   assert.ok(current.allText().includes("上次记录的风险与阻塞"));
   assert.ok(current.allText().includes("上次记录的待处理事项"));
   assert.ok(current.allText().includes(snapshot.current.blockers));
@@ -633,4 +643,90 @@ test("Codex Case keeps stale Next historical and preserves unabridged progress a
   assert.ok(next.allText().includes("上次记录的下一步"));
   assert.ok(next.allText().includes(snapshot.current.next));
   assert.equal(next.open, false);
+});
+
+function renderCaseReading(model: ReturnType<typeof createWorkCaseViewModel>, error = "") {
+  const root = new TestElement();
+  new WorkCaseDashboardRenderer({
+    fullSections: true,
+    refresh() {}, openTask() {}, openCaseSource() {}, openRelated() {},
+  }).render(root as unknown as HTMLElement, {
+    casePath: model.source.path, model, loadedAt: "2026-08-10T12:00:00+08:00", staleReason: "", error, loading: false,
+  });
+  return root;
+}
+
+test("Case reading shows the objective, blocker, progress time and parked continuation without duplicating the empty list", () => {
+  const model = createWorkCaseViewModel(canonical, canonical.source.path);
+  model.workCase.status = "parked";
+  model.current.blockers = "依赖尚未就绪";
+  model.recentProgress = model.recentProgress.slice(0, 2);
+  model.recentProgress[0].timestamp = "2026-08-10T05:00:00Z";
+  const root = renderCaseReading(model);
+  assert.equal(root.children[0].classes.has("flowdesk-case-header"), true);
+  assert.equal(root.children[1].classes.has("case-purpose"), true);
+  const current = root.children[2];
+  assert.deepEqual(current.findByClass("story-head").map(head => head.findByClass("flowdesk-panel-icon")[0]?.attrs["data-icon"]),
+    ["block", undefined, "next", "ask"]);
+  assert.deepEqual(current.findByClass("story-body").map(body => body.textContent),
+    [model.current.blockers, model.current.progressSummary, model.current.next, model.current.pending]);
+  assert.match(current.textContent, /当前阻塞.*当前进展.*下次继续.*待确认/);
+  assert.equal(current.querySelectorAll("time")[0].attrs.datetime, "2026-08-10T05:00:00Z");
+  assert.match(current.querySelectorAll("time")[0].textContent, /最近记录 .*13:00/);
+  assert.equal(root.findByClass("empty-tasks")[0].textContent, "关联任务暂无关联任务");
+  assert.equal(root.findByClass("read-track").length, 0);
+  const keys = ["case-purpose", "is-decisions", "is-definitionOfDone", "is-outcome", "case-recent"];
+  for (const cls of keys) {
+    assert.equal(root.findByClass(cls)[0].open, true, cls);
+    root.findByClass(cls)[0].open = false;
+  }
+  const cache = new ReadingStateCache();
+  cache.capture(model.source.path, root as unknown as HTMLElement);
+  const next = renderCaseReading(model);
+  cache.restore(model.source.path, next as unknown as HTMLElement);
+  for (const cls of keys) assert.equal(next.findByClass(cls)[0].open, false, cls);
+});
+
+test("Case reading retains long and formatted records, and folds repeated progress", () => {
+  const model = createWorkCaseViewModel(canonical, canonical.source.path);
+  model.sections.goal[0].text = "长目标".repeat(60);
+  model.sections.decisions[0].text = "~~~js\nrun()\n~~~";
+  model.sections.definitionOfDone[0].text = "|完成条件|\n|---|";
+  model.sections.outcome[0].text = "甲\n乙\n丙";
+  model.recentProgress = [{ ...model.recentProgress[0], text: model.current.progressSummary!, timestamp: "invalid" }];
+  const root = renderCaseReading(model);
+  for (const key of ["goal", "decisions", "definitionOfDone", "outcome"] as const) {
+    const group = root.findByClass("is-" + key)[0];
+    assert.equal(group.open, false);
+    assert.deepEqual(group.findByClass("flowdesk-case-record-text").map(node => node.textContent),
+      model.sections[key].map(item => item.text));
+  }
+  assert.equal(root.findByClass("case-recent")[0].open, false);
+  assert.equal(root.findByClass("story-time").length, 0);
+});
+
+test("unknown, inconsistent or failed task observations do not advertise a completion ratio or current Next", () => {
+  const model = createWorkCaseViewModel(canonical, canonical.source.path);
+  model.tasks.items = [{ id: "Tasks/T.md", title: "待处理", status: "open", statusIsCompleted: false,
+    archived: false, isBlocked: false, associationSource: "canonical", relationRoles: [] }];
+  for (const [total, completed, error] of [[null, null, ""], [0, 0, ""], [1, 2, ""], [1, 0, "读取失败"]] as const) {
+    Object.assign(model.tasks.counts, { total, completed });
+    const root = renderCaseReading(model, error);
+    assert.equal(root.findByClass("flowdesk-case-task-row").length, 1);
+    assert.equal(root.findByClass("story-next").length, 0);
+    assert.equal(root.findByClass("read-track").length, 0);
+    assert.equal(root.findByClass("empty-tasks").length, 0);
+    assert.match(root.findByClass("flowdesk-case-stale-warning")[0].textContent, /读取失败|读取不完整/);
+  }
+});
+
+test("a stale, incomplete Case never presents its per-status counts as reliable totals", () => {
+  const snapshot = structuredClone(canonical);
+  snapshot.tasks.coverage.complete = false;
+  snapshot.tasks.counts.by_status = { done: 7 };
+  const root = renderCaseReading(createWorkCaseViewModel(snapshot, snapshot.source.path), "刷新失败");
+  assert.equal(root.findByClass("flowdesk-case-status-chip").length, 0);
+  assert.equal(root.findByClass("flowdesk-case-count-value").length, 0);
+  assert.equal(root.findByClass("read-track").length, 0);
+  assert.ok(root.textContent.includes("无法确认状态统计"));
 });

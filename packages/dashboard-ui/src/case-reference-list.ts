@@ -12,6 +12,7 @@ interface Choices {
     all: Set<string>;
 }
 interface Dependencies {
+    simple?: boolean;
     open(raw: string, event?: NavigationModifiers): Promise<void> | void;
     icon?(element: HTMLElement, name: string): void;
 }
@@ -80,13 +81,37 @@ export class CaseReferenceList {
                 if (identities.get(`${item.label}\u0000${item.subtitle}`)!.size > 1)
                     item.subtitle = referenceSubtitle(item.raw, group.label, true);
             }
+        let epoch = 0;
+        const current = () => this.generation === token;
+        const renderLink = (links: HTMLElement, item: { raw: string; label: string; subtitle: string }, renderEpoch: number) => {
+            const button = fdCreateEl(links, "button", { cls: "flowdesk-case-related-link", attr: { title: item.raw, "aria-label": `${item.label} · ${item.subtitle}` } });
+            const web = /^https?:\/\//i.test(parseReferenceText(item.raw).target);
+            const icon = fdCreateSpan(button, { cls: "flowdesk-reference-icon", attr: { "aria-hidden": "true" } });
+            dependencies.icon?.(icon, web ? "globe" : "file-text");
+            const copy = fdCreateSpan(button, { cls: "flowdesk-reference-copy" });
+            fdCreateSpan(copy, { cls: "flowdesk-reference-title", text: item.label });
+            fdCreateSpan(copy, { cls: "flowdesk-reference-type", text: item.subtitle });
+            fdCreateSpan(button, { cls: "flowdesk-reference-arrow", text: web ? "↗" : "→", attr: { "aria-hidden": "true" } });
+            const open = (event?: NavigationModifiers) => { if (current() && epoch === renderEpoch)
+                void dependencies.open(item.raw, event); };
+            button.addEventListener("click", open);
+            button.addEventListener("keydown", event => { if ((event.metaKey || event.ctrlKey) && ["Enter", " "].includes(event.key)) {
+                event.preventDefault();
+                open(event);
+            } });
+        };
+        if (dependencies.simple) {
+            const links = fdCreateDiv(container, "simple-refs");
+            for (const group of displayGroups)
+                for (const item of group.items)
+                    renderLink(links, item, epoch);
+            return;
+        }
         fdCreateDiv(container, { cls: "flowdesk-case-reference-count", text: `共 ${total} 项 · 全部引用保留` });
         const search = fdCreateEl(container, "input", { cls: "flowdesk-case-reference-search", attr: { type: "search", placeholder: "查找入口名称或目录", "aria-label": "查找精选入口", "data-focus-key": "case-reference-search" } });
         search.value = selection.query;
         const results = fdCreateDiv(container, { cls: "flowdesk-case-reference-results" });
         const moreButtons = new Map<string, HTMLButtonElement>();
-        let epoch = 0;
-        const current = () => this.generation === token;
         const renderGroups = () => {
             if (!current())
                 return;
@@ -115,21 +140,7 @@ export class CaseReferenceList {
                 const links = fdCreateDiv(details, { cls: "flowdesk-case-related-links" });
                 const showAll = !!query || selection.all.has(group.label);
                 for (const item of showAll ? group.items : group.items.slice(0, 3)) {
-                    const button = fdCreateEl(links, "button", { cls: "flowdesk-case-related-link", attr: { title: item.raw, "aria-label": `${item.label} · ${item.subtitle}` } });
-                    const web = /^https?:\/\//i.test(parseReferenceText(item.raw).target);
-                    const icon = fdCreateSpan(button, { cls: "flowdesk-reference-icon", attr: { "aria-hidden": "true" } });
-                    dependencies.icon?.(icon, web ? "globe" : "file-text");
-                    const copy = fdCreateSpan(button, { cls: "flowdesk-reference-copy" });
-                    fdCreateSpan(copy, { cls: "flowdesk-reference-title", text: item.label });
-                    fdCreateSpan(copy, { cls: "flowdesk-reference-type", text: item.subtitle });
-                    fdCreateSpan(button, { cls: "flowdesk-reference-arrow", text: web ? "↗" : "→", attr: { "aria-hidden": "true" } });
-                    const open = (event?: NavigationModifiers) => { if (current() && epoch === currentEpoch)
-                        void dependencies.open(item.raw, event); };
-                    button.addEventListener("click", open);
-                    button.addEventListener("keydown", event => { if ((event.metaKey || event.ctrlKey) && ["Enter", " "].includes(event.key)) {
-                        event.preventDefault();
-                        open(event);
-                    } });
+                    renderLink(links, item, currentEpoch);
                 }
                 if (group.items.length > 3 && !query) {
                     const more = fdCreateEl(details, "button", { cls: "flowdesk-case-reference-more", text: showAll ? "收起为 3 项" : `查看全部 ${group.items.length} 项 · 还有 ${group.items.length - 3} 项`, attr: { "data-reference-group": group.label } });

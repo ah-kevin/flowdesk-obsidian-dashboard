@@ -5,6 +5,14 @@ import type { WorkCaseViewModel } from "./work-case-model.js";
 
 type RenderMarkdown = (text: string, target: HTMLElement) => Promise<void>;
 
+/** Only expand brief prose or checklists; leave tables and code in their disclosures. */
+export function isShortPanelText(items: string[], maxChars: number, maxLines = 3): boolean {
+  const lines = items.flatMap(item => item.trim().split(/\r?\n+/)).filter(line => line.trim());
+  return lines.length > 0 && lines.length <= maxLines &&
+    lines.every(line => !/^\s*(?:```|~~~|\|)/.test(line)) &&
+    Array.from(lines.join("")).length <= maxChars;
+}
+
 const paths = {
   task: "M7 4h10q3 0 3 3v10q0 3-3 3H7q-3 0-3-3V7q0-3 3-3Z M8 9.5h.1m3 0H16M8 14.5h.1m3 0H16",
   case: "M3 8V5q0-2 2-2h5l2.5 3H19q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V8Zm0 1h18",

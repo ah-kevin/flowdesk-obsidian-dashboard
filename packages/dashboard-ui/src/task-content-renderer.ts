@@ -6,7 +6,7 @@ import { latestRecord, readTaskOverviewProgress, renderChildCounts, taskPanelRea
 import { readProgressSection, renderProgressEvents } from "./progress-history.js";
 import { bindProgressDisclosure } from "./progress-disclosure.js";
 import type { NavigationModifiers } from "./task-navigation.js";
-import { panelNext, panelNotice } from "./panel-elements.js";
+import { isShortPanelText, panelNext, panelNotice } from "./panel-elements.js";
 import { displayTimedHeading } from "./progress-time.js";
 const recordTitle = (heading: string): string => displayTimedHeading(heading)
     .replace(/^Execution Result/, "执行结果")
@@ -18,6 +18,7 @@ export class TaskContentRenderer {
         openSource(taskPath: string, section: SnapshotBodySection, event?: NavigationModifiers): Promise<void>;
         showSourceActions?: boolean;
         panelModel?: DashboardViewModel;
+        panelOriginalStale?: boolean;
         historyContainer?: HTMLElement;
         signal?: AbortSignal;
         trackRender?(promise: Promise<void>): void;
@@ -25,6 +26,8 @@ export class TaskContentRenderer {
     render(container: HTMLElement, content: TaskContent): void {
         const panel = this.dependencies.panelModel;
         const mode = panel?.currentTask.id === content.taskId ? taskPanelReadingMode(panel) : "unknown";
+        const expandShort = panel?.currentTask.id === content.taskId && panel.observation.isTrustworthy
+            && !panel.observation.isStale && !this.dependencies.panelOriginalStale;
         const chapters = panel ? fdCreateDiv(container, { cls: "flowdesk-panel-task-reading", attr: { "data-layout-region": "main" } }) : container;
         const body = (parent: HTMLElement, text: string) => {
             const element = fdCreateDiv(parent, { cls: "flowdesk-contract-scope-markdown markdown-rendered" });
@@ -133,7 +136,8 @@ export class TaskContentRenderer {
             const checked = content.acceptance.filter(item => item.checked === true).length;
             const title = panel ? `验收标准 · 原文已勾选 ${checked}/${content.acceptance.length}` : "验收标准";
             const group = disclosure(chapters, title, "acceptance", "flowdesk-acceptance-group");
-            group.open = !panel;
+            group.open = !panel || (expandShort && isShortPanelText(
+                content.acceptance.map(item => item.text ?? item.label ?? ""), 96));
             if (!panel)
                 fdCreateDiv(group, { cls: "flowdesk-muted", text: "仅显示原文记录；勾选不代表验证通过。修改请在任务原文进行。" });
             const list = fdCreateEl(group, "ul", { cls: "flowdesk-acceptance-list" });
@@ -155,7 +159,8 @@ export class TaskContentRenderer {
             specificationSections.push(["执行清单", content.steps]);
         if (!panel || specificationSections.some(([, text]) => text) || (!goal && !content.steps.trim())) {
             const specification = disclosure(chapters, "任务说明", "task-specification", "flowdesk-task-specification");
-            specification.open = !panel || mode === "open" || mode === "unknown";
+            specification.open = !panel || (expandShort && isShortPanelText(
+                [content.goal, content.scopeText, content.why], 80));
             for (const [heading, text] of specificationSections) {
                 if (!text)
                     continue;

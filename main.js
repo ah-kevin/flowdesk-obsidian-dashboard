@@ -2171,6 +2171,10 @@ function isClosedCaseStatus(status) {
 }
 
 // packages/dashboard-ui/src/panel-elements.ts
+function isShortPanelText(items, maxChars, maxLines = 3) {
+  const lines = items.flatMap((item) => item.trim().split(/\r?\n+/)).filter((line) => line.trim());
+  return lines.length > 0 && lines.length <= maxLines && lines.every((line) => !/^\s*(?:```|~~~|\|)/.test(line)) && Array.from(lines.join("")).length <= maxChars;
+}
 var paths = {
   task: "M7 4h10q3 0 3 3v10q0 3-3 3H7q-3 0-3-3V7q0-3 3-3Z M8 9.5h.1m3 0H16M8 14.5h.1m3 0H16",
   case: "M3 8V5q0-2 2-2h5l2.5 3H19q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V8Zm0 1h18",
@@ -2246,27 +2250,6 @@ function panelNotice(parent, kind, text3, renderMarkdown, open2, destination) {
   }
   body(card, text3, renderMarkdown);
 }
-function panelCaseProgress(parent, model, stale, renderMarkdown) {
-  const { observationHealth, coverage, counts: { total, completed } } = model.tasks;
-  const summary = model.current.progressSummary;
-  const showCount = !stale && observationHealth === "healthy" && coverage.complete && total !== null && completed !== null && Number.isSafeInteger(total) && Number.isSafeInteger(completed) && total > 0 && completed >= 0 && completed <= total;
-  if (!showCount && !hasWorkCaseCurrentItem(summary)) return false;
-  const card = fdCreateDiv(parent, "flowdesk-panel-case-progress");
-  if (showCount) {
-    const ring = fdCreateDiv(card, "flowdesk-panel-ring");
-    const mark = fdCreateEl(ring, "progress", { attr: { value: completed, max: total, "aria-label": "\u5DF2\u7ED3\u675F\u7684\u5173\u8054\u4EFB\u52A1", "aria-valuetext": `\u5171 ${total} \u9879\uFF0C\u5DF2\u7ED3\u675F ${completed} \u9879` } });
-    mark.textContent = `\u5DF2\u7ED3\u675F ${completed} / ${total}`;
-    const display = fdCreateDiv(ring, { cls: "flowdesk-ring-value", attr: { "aria-hidden": true } });
-    display.style.setProperty("--fd-angle", 360 * completed / total + "deg");
-    if (total > 1 && total <= 12) display.style.setProperty("--fd-step", 360 / total + "deg");
-    fdCreateSpan(display, { text: `${completed} / ${total}`, cls: "flowdesk-ring-count" });
-    fdCreateSpan(display, { text: "\u5DF2\u7ED3\u675F" });
-  }
-  const content = fdCreateDiv(card, "flowdesk-panel-case-summary");
-  fdCreateDiv(content, { cls: "flowdesk-panel-label", text: stale ? "\u4E0A\u6B21\u8BB0\u5F55" : showCount ? "\u5173\u8054\u4EFB\u52A1\u8FDB\u5EA6" : "\u6574\u4F53\u8FDB\u5C55" });
-  if (hasWorkCaseCurrentItem(summary)) body(content, excerpt(firstParagraph(summary), 330), renderMarkdown);
-  return true;
-}
 
 // packages/dashboard-ui/src/task-content-renderer.ts
 var recordTitle = (heading2) => displayTimedHeading(heading2).replace(/^Execution Result/, "\u6267\u884C\u7ED3\u679C").replace(/^Verification Result/, "\u9A8C\u8BC1\u7ED3\u679C").replace(/^Delivery Record/, "\u4EA4\u4ED8\u8BB0\u5F55");
@@ -2278,6 +2261,7 @@ var TaskContentRenderer = class {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const panel = this.dependencies.panelModel;
     const mode = (panel == null ? void 0 : panel.currentTask.id) === content.taskId ? taskPanelReadingMode(panel) : "unknown";
+    const expandShort = (panel == null ? void 0 : panel.currentTask.id) === content.taskId && panel.observation.isTrustworthy && !panel.observation.isStale && !this.dependencies.panelOriginalStale;
     const chapters = panel ? fdCreateDiv(container, { cls: "flowdesk-panel-task-reading", attr: { "data-layout-region": "main" } }) : container;
     const body2 = (parent, text3) => {
       const element = fdCreateDiv(parent, { cls: "flowdesk-contract-scope-markdown markdown-rendered" });
@@ -2387,7 +2371,13 @@ var TaskContentRenderer = class {
       const checked = content.acceptance.filter((item) => item.checked === true).length;
       const title = panel ? `\u9A8C\u6536\u6807\u51C6 \xB7 \u539F\u6587\u5DF2\u52FE\u9009 ${checked}/${content.acceptance.length}` : "\u9A8C\u6536\u6807\u51C6";
       const group = disclosure(chapters, title, "acceptance", "flowdesk-acceptance-group");
-      group.open = !panel;
+      group.open = !panel || expandShort && isShortPanelText(
+        content.acceptance.map((item) => {
+          var _a3, _b3;
+          return (_b3 = (_a3 = item.text) != null ? _a3 : item.label) != null ? _b3 : "";
+        }),
+        96
+      );
       if (!panel)
         fdCreateDiv(group, { cls: "flowdesk-muted", text: "\u4EC5\u663E\u793A\u539F\u6587\u8BB0\u5F55\uFF1B\u52FE\u9009\u4E0D\u4EE3\u8868\u9A8C\u8BC1\u901A\u8FC7\u3002\u4FEE\u6539\u8BF7\u5728\u4EFB\u52A1\u539F\u6587\u8FDB\u884C\u3002" });
       const list2 = fdCreateEl(group, "ul", { cls: "flowdesk-acceptance-list" });
@@ -2407,7 +2397,10 @@ var TaskContentRenderer = class {
       specificationSections.push(["\u6267\u884C\u6E05\u5355", content.steps]);
     if (!panel || specificationSections.some(([, text3]) => text3) || !goal && !content.steps.trim()) {
       const specification = disclosure(chapters, "\u4EFB\u52A1\u8BF4\u660E", "task-specification", "flowdesk-task-specification");
-      specification.open = !panel || mode === "open" || mode === "unknown";
+      specification.open = !panel || expandShort && isShortPanelText(
+        [content.goal, content.scopeText, content.why],
+        80
+      );
       for (const [heading2, text3] of specificationSections) {
         if (!text3)
           continue;
@@ -3650,15 +3643,44 @@ var CaseReferenceList = class {
         if (identities.get(`${item.label}\0${item.subtitle}`).size > 1)
           item.subtitle = referenceSubtitle(item.raw, group.label, true);
       }
+    let epoch = 0;
+    const current = () => this.generation === token;
+    const renderLink = (links, item, renderEpoch) => {
+      var _a;
+      const button = fdCreateEl(links, "button", { cls: "flowdesk-case-related-link", attr: { title: item.raw, "aria-label": `${item.label} \xB7 ${item.subtitle}` } });
+      const web = /^https?:\/\//i.test(parseReferenceText(item.raw).target);
+      const icon = fdCreateSpan(button, { cls: "flowdesk-reference-icon", attr: { "aria-hidden": "true" } });
+      (_a = dependencies.icon) == null ? void 0 : _a.call(dependencies, icon, web ? "globe" : "file-text");
+      const copy = fdCreateSpan(button, { cls: "flowdesk-reference-copy" });
+      fdCreateSpan(copy, { cls: "flowdesk-reference-title", text: item.label });
+      fdCreateSpan(copy, { cls: "flowdesk-reference-type", text: item.subtitle });
+      fdCreateSpan(button, { cls: "flowdesk-reference-arrow", text: web ? "\u2197" : "\u2192", attr: { "aria-hidden": "true" } });
+      const open2 = (event) => {
+        if (current() && epoch === renderEpoch)
+          void dependencies.open(item.raw, event);
+      };
+      button.addEventListener("click", open2);
+      button.addEventListener("keydown", (event) => {
+        if ((event.metaKey || event.ctrlKey) && ["Enter", " "].includes(event.key)) {
+          event.preventDefault();
+          open2(event);
+        }
+      });
+    };
+    if (dependencies.simple) {
+      const links = fdCreateDiv(container, "simple-refs");
+      for (const group of displayGroups)
+        for (const item of group.items)
+          renderLink(links, item, epoch);
+      return;
+    }
     fdCreateDiv(container, { cls: "flowdesk-case-reference-count", text: `\u5171 ${total} \u9879 \xB7 \u5168\u90E8\u5F15\u7528\u4FDD\u7559` });
     const search = fdCreateEl(container, "input", { cls: "flowdesk-case-reference-search", attr: { type: "search", placeholder: "\u67E5\u627E\u5165\u53E3\u540D\u79F0\u6216\u76EE\u5F55", "aria-label": "\u67E5\u627E\u7CBE\u9009\u5165\u53E3", "data-focus-key": "case-reference-search" } });
     search.value = selection.query;
     const results = fdCreateDiv(container, { cls: "flowdesk-case-reference-results" });
     const moreButtons = /* @__PURE__ */ new Map();
-    let epoch = 0;
-    const current = () => this.generation === token;
     const renderGroups = () => {
-      var _a, _b, _c;
+      var _a, _b;
       if (!current())
         return;
       const currentEpoch = ++epoch;
@@ -3688,25 +3710,7 @@ var CaseReferenceList = class {
         const links = fdCreateDiv(details, { cls: "flowdesk-case-related-links" });
         const showAll = !!query || selection.all.has(group.label);
         for (const item of showAll ? group.items : group.items.slice(0, 3)) {
-          const button = fdCreateEl(links, "button", { cls: "flowdesk-case-related-link", attr: { title: item.raw, "aria-label": `${item.label} \xB7 ${item.subtitle}` } });
-          const web = /^https?:\/\//i.test(parseReferenceText(item.raw).target);
-          const icon = fdCreateSpan(button, { cls: "flowdesk-reference-icon", attr: { "aria-hidden": "true" } });
-          (_c = dependencies.icon) == null ? void 0 : _c.call(dependencies, icon, web ? "globe" : "file-text");
-          const copy = fdCreateSpan(button, { cls: "flowdesk-reference-copy" });
-          fdCreateSpan(copy, { cls: "flowdesk-reference-title", text: item.label });
-          fdCreateSpan(copy, { cls: "flowdesk-reference-type", text: item.subtitle });
-          fdCreateSpan(button, { cls: "flowdesk-reference-arrow", text: web ? "\u2197" : "\u2192", attr: { "aria-hidden": "true" } });
-          const open2 = (event) => {
-            if (current() && epoch === currentEpoch)
-              void dependencies.open(item.raw, event);
-          };
-          button.addEventListener("click", open2);
-          button.addEventListener("keydown", (event) => {
-            if ((event.metaKey || event.ctrlKey) && ["Enter", " "].includes(event.key)) {
-              event.preventDefault();
-              open2(event);
-            }
-          });
+          renderLink(links, item, currentEpoch);
         }
         if (group.items.length > 3 && !query) {
           const more = fdCreateEl(details, "button", { cls: "flowdesk-case-reference-more", text: showAll ? "\u6536\u8D77\u4E3A 3 \u9879" : `\u67E5\u770B\u5168\u90E8 ${group.items.length} \u9879 \xB7 \u8FD8\u6709 ${group.items.length - 3} \u9879`, attr: { "data-reference-group": group.label } });
@@ -3734,6 +3738,19 @@ var CaseReferenceList = class {
 };
 
 // packages/dashboard-ui/src/work-case-renderer.ts
+function hasCompleteTaskCounts(model) {
+  const { coverage, observationHealth, counts: { total, completed }, items } = model.tasks;
+  return observationHealth === "healthy" && coverage.complete && total === items.length && completed !== null && Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
+}
+function latestProgressTime(progress) {
+  let latest;
+  for (const { timestamp } of progress) {
+    if (!timestamp) continue;
+    const instant2 = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(timestamp) ? timestamp.replace(" ", "T") + ":00+08:00" : timestamp;
+    if (beijingProgressTime(instant2) && (!latest || Date.parse(instant2) > Date.parse(latest))) latest = instant2;
+  }
+  return latest;
+}
 var WorkCaseDashboardRenderer = class {
   constructor(dependencies) {
     this.dependencies = dependencies;
@@ -3776,7 +3793,6 @@ var WorkCaseDashboardRenderer = class {
     this.renderDiagnostics(container, presentation);
   }
   renderPanel(container, state, presentation) {
-    var _a;
     const model = state.model;
     const header = fdCreateDiv(container, "flowdesk-case-header");
     const top = fdCreateDiv(header, "flowdesk-case-header-top");
@@ -3787,59 +3803,85 @@ var WorkCaseDashboardRenderer = class {
     fdCreateSpan(top, { cls: "flowdesk-case-status is-" + status.tone, text: status.label, attr: { title: status.raw || "\u672A\u8BB0\u5F55" } });
     this.renderTitle(fdCreateEl(header, "h2", "flowdesk-case-heading"), state, presentation);
     for (const badge of presentation.header.badges) fdCreateSpan(header, { cls: "flowdesk-case-badge", text: badge });
-    const current = fdCreateDiv(container, "flowdesk-case-current");
-    const markdown = async (text3, body2) => {
-      if (this.dependencies.renderMarkdown) await this.dependencies.renderMarkdown(text3, body2, state.casePath);
-      else fdSetText(body2, text3);
-    };
     const stale = Boolean(state.staleReason || state.error);
-    if (stale || presentation.tasks.health !== "healthy") {
-      fdCreateDiv(current, { cls: "flowdesk-case-stale-warning", text: state.staleReason || state.error || "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u4EC5\u663E\u793A\u5DF2\u8BFB\u53D6\u7684\u4EFB\u52A1\u3002" });
-    }
-    for (const key of ["blockers", "pending"]) {
-      const value = model.current[key];
-      if (!hasWorkCaseCurrentItem(value)) continue;
-      if (stale) {
-        const label = key === "blockers" ? "\u4E0A\u6B21\u8BB0\u5F55\u7684\u98CE\u9669\u4E0E\u963B\u585E" : "\u4E0A\u6B21\u8BB0\u5F55\u7684\u5F85\u5904\u7406\u4E8B\u9879";
-        const history = panelFold(current, "flowdesk-case-current-full", "current:" + key, label);
-        this.markdown(history, value, state.casePath, "flowdesk-case-current-original");
-      } else {
-        panelNotice(current, key === "blockers" ? "blocked" : "pending", value, markdown);
-      }
-    }
-    const shown = panelCaseProgress(current, model, stale, markdown);
-    const summary = (_a = model.current.progressSummary) == null ? void 0 : _a.trim();
-    if (hasWorkCaseCurrentItem(summary) && (!shown || excerpt(firstParagraph(summary), 330) !== summary)) {
-      const full = panelFold(current, "flowdesk-case-current-full", "current:progressSummary", stale ? "\u4E0A\u6B21\u89C2\u6D4B\u8FDB\u5C55\u5168\u6587" : "\u5F53\u524D\u8FDB\u5C55\u5168\u6587");
-      this.markdown(full, summary, state.casePath, "flowdesk-case-current-original");
-    }
-    if (hasWorkCaseCurrentItem(model.current.next)) {
-      const next = panelFold(current, "flowdesk-case-next", "current:next", stale ? "\u4E0A\u6B21\u8BB0\u5F55\u7684\u4E0B\u4E00\u6B65" : "\u4E0B\u4E00\u6B65");
-      this.markdown(next, model.current.next, state.casePath, "flowdesk-case-current-original");
-    }
-    this.renderTasks(container, presentation);
+    const complete = hasCompleteTaskCounts(model);
+    const tasks = stale ? "stale" : complete ? "current" : "partial";
+    const goal = presentation.sections.find((group) => group.key === "goal");
+    if (goal == null ? void 0 : goal.items.length)
+      this.renderRecordGroup(container, state, goal, !stale && isShortPanelText(goal.items.map((item) => item.text), 82), true);
+    this.renderPanelCurrent(container, state, tasks);
+    this.renderTasks(container, presentation, tasks);
     const records = fdCreateDiv(container, "flowdesk-case-record");
+    const limits = {
+      decisions: 90,
+      definitionOfDone: 98,
+      outcome: 82
+    };
     for (const group of presentation.sections) {
-      if (!group.items.length || group.key === "blockers" && !group.items.some((item) => hasWorkCaseCurrentItem(item.text))) continue;
-      this.renderRecordGroup(records, state, group, false, group.key === "goal");
+      if (!group.items.length || group.key === "goal" || group.key === "blockers" && !group.items.some((item) => hasWorkCaseCurrentItem(item.text))) continue;
+      const limit = limits[group.key];
+      const open2 = !stale && limit !== void 0 && isShortPanelText(group.items.map((item) => item.text), limit);
+      this.renderRecordGroup(records, state, group, open2, false);
     }
+    this.renderProgress(records, state, presentation);
+    this.renderRelated(records, state, presentation);
     this.renderBackgroundSections(records, state);
-    this.renderProgress(container, state, presentation);
-    this.renderRelated(container, state, presentation);
-    const observation = this.renderObservation(container, state, presentation);
+    const observation = this.renderObservation(container, state, presentation, tasks);
     this.renderMetadata(observation, state, presentation);
-    this.renderTaskCounts(observation, presentation);
+    this.renderTaskCounts(observation, presentation, complete ? tasks : "partial");
     this.renderTechnicalContext(observation, presentation);
     this.renderDiagnostics(container, presentation);
   }
-  renderObservation(container, state, presentation) {
+  renderPanelCurrent(container, state, tasks) {
+    const model = state.model;
+    const fields = [
+      ["blockers", "story-stop", "\u5F53\u524D\u963B\u585E", "block", "\u4E0A\u6B21\u8BB0\u5F55\u7684\u98CE\u9669\u4E0E\u963B\u585E"],
+      ["progressSummary", "story-now", "\u5F53\u524D\u8FDB\u5C55", null, "\u4E0A\u6B21\u89C2\u6D4B\u8FDB\u5C55\u5168\u6587"],
+      ["next", "story-next", model.workCase.status === "parked" ? "\u4E0B\u6B21\u7EE7\u7EED" : "\u4E0B\u4E00\u6B65", "next", "\u4E0A\u6B21\u8BB0\u5F55\u7684\u4E0B\u4E00\u6B65"],
+      ["pending", "story-ask", "\u5F85\u786E\u8BA4", "ask", "\u4E0A\u6B21\u8BB0\u5F55\u7684\u5F85\u5904\u7406\u4E8B\u9879"]
+    ];
+    const current = fdCreateDiv(container, "flowdesk-case-current reading-current");
+    if (tasks !== "current") {
+      fdCreateDiv(current, { cls: "flowdesk-case-stale-warning", text: state.staleReason || state.error || "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u4EC5\u663E\u793A\u5DF2\u8BFB\u53D6\u7684\u4EFB\u52A1\u3002" });
+    }
+    for (const [key, cls, label, icon, historicalLabel] of fields) {
+      const value = model.current[key];
+      if (!hasWorkCaseCurrentItem(value) || value.trim() === "\u672A\u8BB0\u5F55") continue;
+      if (tasks === "stale" || tasks === "partial" && key === "next") {
+        const history = panelFold(
+          current,
+          key === "next" ? "flowdesk-case-next" : "flowdesk-case-current-full",
+          "current:" + key,
+          tasks === "stale" ? historicalLabel : "\u6848\u5377\u8BB0\u5F55\u7684\u4E0B\u4E00\u6B65\uFF08\u5F85\u6838\uFF09"
+        );
+        this.markdown(history, value, state.casePath, "flowdesk-case-current-original");
+        continue;
+      }
+      const section2 = fdCreateEl(current, "section", "story " + cls);
+      const head = fdCreateDiv(section2, "story-head");
+      if (icon) panelIcon(head, icon, 15);
+      fdCreateSpan(head, { text: label });
+      if (key === "progressSummary") {
+        const latest = latestProgressTime(model.recentProgress);
+        if (latest) fdCreateEl(head, "time", {
+          cls: "story-time",
+          text: "\u6700\u8FD1\u8BB0\u5F55 " + formatDisplayTime(latest),
+          attr: { datetime: latest, title: "\u6700\u8FD1\u4E00\u6761\u8FDB\u5C55 \xB7 \u5317\u4EAC\u65F6\u95F4" }
+        });
+      }
+      this.markdown(section2, value, state.casePath, "story-body");
+    }
+    if (!current.children.length) current.hidden = true;
+  }
+  renderObservation(container, state, presentation, tasks) {
     const compact = this.dependencies.fullSections === true;
+    const health = tasks && tasks !== "current" && presentation.tasks.health === "healthy" ? "degraded" : presentation.tasks.health;
     const observation = fdCreateEl(container, "details", {
-      cls: `flowdesk-case-observation is-${state.staleReason ? "degraded" : presentation.tasks.health}`,
+      cls: `flowdesk-case-observation is-${state.staleReason ? "degraded" : health}`,
       attr: { title: state.casePath, "data-disclosure-key": "case-source" }
     });
     const core = state.coreInfo;
-    const observationLabel = state.staleReason || compact && state.error ? "\u65E7\u6570\u636E" : presentation.tasks.health === "healthy" ? compact ? "\u8BFB\u53D6\u4FE1\u606F" : "\u6765\u6E90\u8BFB\u53D6\u5B8C\u6574" : "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574";
+    const observationLabel = state.staleReason || compact && state.error ? "\u65E7\u6570\u636E" : health === "healthy" ? compact ? "\u8BFB\u53D6\u4FE1\u606F" : "\u6765\u6E90\u8BFB\u53D6\u5B8C\u6574" : "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574";
     fdCreateEl(observation, "summary", { text: `${observationLabel}${core && !compact ? ` \xB7 Core ${core.version}` : ""}` });
     const coreDetails = core ? `
 ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` : "";
@@ -3973,26 +4015,31 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
     else
       fdSetText(body2, text3);
   }
-  renderTasks(container, presentation) {
+  renderTasks(container, presentation, tasks) {
     const compact = this.dependencies.fullSections === true;
-    const { health, primary, history } = presentation.tasks;
+    const { health, primary, history, completedLabel, progressPercent } = presentation.tasks;
     const observed = primary.length + history.length;
-    const section2 = createSection(
-      container,
-      "\u5173\u8054\u4EFB\u52A1",
-      "flowdesk-case-tasks",
-      compact ? health === "healthy" ? `\u5171 ${observed} \u9879` : `\u5DF2\u8BFB\u53D6 ${observed} \u9879` : void 0
-    );
-    if (!compact || health !== "healthy") {
-      fdCreateDiv(section2, { cls: "flowdesk-case-task-summary", text: health === "healthy" ? `\u5DF2\u7ED3\u675F ${presentation.tasks.completedLabel} \u4E2A\u5173\u8054\u4EFB\u52A1` : "\u5173\u8054\u4EFB\u52A1\u5C1A\u672A\u5B8C\u6574\u8BFB\u53D6\uFF1B\u4EE5\u4E0B\u4EC5\u5C55\u793A\u5DF2\u89C2\u5BDF\u6761\u76EE\u3002" });
+    const empty = tasks === "current" && observed === 0;
+    const count = tasks === "current" ? empty ? "\u6682\u65E0\u5173\u8054\u4EFB\u52A1" : "\u5DF2\u7ED3\u675F " + completedLabel : tasks === "stale" ? "\u4E0A\u6B21\u8BB0\u5F55" : tasks === "partial" ? "\u8BFB\u53D6\u4E0D\u5B8C\u6574" : void 0;
+    const section2 = createSection(container, "\u5173\u8054\u4EFB\u52A1", "flowdesk-case-tasks", count);
+    if (empty) {
+      fdAddClass(section2, "empty-tasks");
+      return;
     }
-    if (presentation.tasks.driftWarning) {
+    if (tasks === "current" && progressPercent !== null) {
+      const track = fdCreateDiv(section2, { cls: "read-track", attr: { "aria-hidden": true } });
+      fdCreateDiv(track).style.width = progressPercent + "%";
+    }
+    if (!compact) {
+      fdCreateDiv(section2, { cls: "flowdesk-case-task-summary", text: health === "healthy" ? `\u5DF2\u7ED3\u675F ${completedLabel} \u4E2A\u5173\u8054\u4EFB\u52A1` : "\u5173\u8054\u4EFB\u52A1\u5C1A\u672A\u5B8C\u6574\u8BFB\u53D6\uFF1B\u4EE5\u4E0B\u4EC5\u5C55\u793A\u5DF2\u89C2\u5BDF\u6761\u76EE\u3002" });
+    }
+    if (presentation.tasks.driftWarning && (!compact || tasks === "current")) {
       fdCreateDiv(section2, { cls: "flowdesk-case-drift", text: presentation.tasks.driftWarning });
     }
-    if (!presentation.tasks.primary.length && !presentation.tasks.history.length) {
+    if (!observed) {
       fdCreateDiv(section2, {
         cls: "flowdesk-case-empty",
-        text: presentation.tasks.health === "healthy" ? "\u6CA1\u6709\u5173\u8054\u4EFB\u52A1\u3002" : "\u4EFB\u52A1\u6570\u636E\u6682\u4E0D\u53EF\u7528\uFF0CCase \u4E3B\u4F53\u4ECD\u53EF\u9605\u8BFB\u3002"
+        text: !compact && health === "healthy" ? "\u6CA1\u6709\u5173\u8054\u4EFB\u52A1\u3002" : "\u4EFB\u52A1\u6570\u636E\u6682\u4E0D\u53EF\u7528\uFF0CCase \u4E3B\u4F53\u4ECD\u53EF\u9605\u8BFB\u3002"
       });
       return;
     }
@@ -4008,21 +4055,24 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
       });
       const label = !compact || history.some((task) => task.archived) ? "\u5DF2\u7ED3\u675F / \u5DF2\u5F52\u6863" : "\u5DF2\u7ED3\u675F\u7684\u4EFB\u52A1";
       const summary = fdCreateEl(details, "summary", { text: compact ? label : `${label} \xB7 ${history.length}` });
-      if (compact) fdCreateSpan(summary, { cls: "flowdesk-case-section-count", text: `${history.length} \u9879` });
+      if (tasks === "current") fdCreateSpan(summary, { cls: "flowdesk-case-section-count", text: `${history.length} \u9879` });
       const list2 = fdCreateDiv(details, { cls: "flowdesk-case-task-list" });
       for (const task of history)
         this.renderTask(list2, task);
     }
     if (!compact) this.renderTaskCounts(section2, presentation);
   }
-  renderTaskCounts(section2, presentation) {
+  renderTaskCounts(section2, presentation, tasks) {
     const compact = this.dependencies.fullSections === true;
-    const health = presentation.tasks.health;
     const counts = fdCreateEl(section2, "details", {
       cls: "flowdesk-case-task-counts",
       attr: compact ? { "data-disclosure-key": "case-task-counts" } : void 0
     });
-    fdCreateEl(counts, "summary", { text: compact && health === "healthy" && presentation.tasks.progressPercent !== null ? `\u72B6\u6001\u7EDF\u8BA1 \xB7 \u5DF2\u7ED3\u675F ${presentation.tasks.completedLabel}` : "\u72B6\u6001\u7EDF\u8BA1" });
+    fdCreateEl(counts, "summary", { text: tasks === "stale" ? "\u4E0A\u6B21\u89C2\u6D4B\u7684\u72B6\u6001\u7EDF\u8BA1" : "\u72B6\u6001\u7EDF\u8BA1" });
+    if (tasks === "partial") {
+      fdCreateDiv(counts, { cls: "flowdesk-muted", text: "\u5173\u8054\u4EFB\u52A1\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u65E0\u6CD5\u786E\u8BA4\u72B6\u6001\u7EDF\u8BA1\u3002" });
+      return;
+    }
     const grid = fdCreateDiv(counts, { cls: "flowdesk-case-count-grid" });
     for (const count of presentation.tasks.counts) {
       const item = fdCreateDiv(grid, { cls: "flowdesk-case-count" });
@@ -4086,13 +4136,18 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
   }
   renderProgress(container, state, presentation) {
     var _a;
-    const section2 = this.dependencies.fullSections ? panelFold(container, "flowdesk-case-recent-progress", "case-progress", "\u8FDB\u5C55\u8BB0\u5F55") : createSection(container, "\u6700\u8FD1\u8FDB\u5C55", "flowdesk-case-recent-progress");
+    const recent = presentation.recentProgress.slice(0, 3);
+    const short = this.dependencies.fullSections === true && !state.staleReason && !state.error && recent.length <= 2 && isShortPanelText(recent.map((item) => item.text), 94, 2) && !recent.some((item) => {
+      var _a2, _b;
+      return item.text.trim() === ((_b = (_a2 = state.model) == null ? void 0 : _a2.current.progressSummary) == null ? void 0 : _b.trim());
+    });
+    const section2 = this.dependencies.fullSections ? panelFold(container, "flowdesk-case-recent-progress read-fold case-recent", "case-progress", "\u8FDB\u5C55\u8BB0\u5F55", short) : createSection(container, "\u6700\u8FD1\u8FDB\u5C55", "flowdesk-case-recent-progress");
     if (!presentation.recentProgress.length) {
       fdCreateDiv(section2, { cls: "flowdesk-case-empty", text: "\u672A\u8BB0\u5F55\u7ED3\u6784\u5316 Progress\u3002" });
       if (!this.dependencies.fullSections || !((_a = state.caseContent) == null ? void 0 : _a.sections.some((item) => item.heading === "Progress" && item.text.trim()))) return;
     }
     const list2 = fdCreateDiv(section2, { cls: "flowdesk-case-progress-list" });
-    for (const [index, item] of presentation.recentProgress.slice(0, 3).entries()) {
+    for (const [index, item] of recent.entries()) {
       const row = fdCreateDiv(list2, { cls: `flowdesk-case-progress-item${index === 0 ? " is-latest" : ""}` });
       const meta = fdCreateSpan(row, { cls: "flowdesk-case-progress-meta" });
       if (item.timestamp)
@@ -4169,6 +4224,10 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
     const labels = { goal: "\u76EE\u6807", decisions: "\u5173\u952E\u51B3\u5B9A", discoveries: "\u53D1\u73B0", blockers: "\u98CE\u9669\u4E0E\u963B\u585E\u8BB0\u5F55", outcome: "\u7ED3\u679C", candidatePatterns: "\u7ECF\u9A8C\u5019\u9009", definitionOfDone: "\u5B8C\u6210\u6761\u4EF6" };
     const details = fdCreateEl(container, "details", { cls: `flowdesk-case-record-group is-${group.key}${primary ? " is-primary" : ""}`, attr: { "data-disclosure-key": `case-record:${group.key}` } });
     details.open = open2;
+    if (this.dependencies.fullSections) {
+      fdAddClass(details, "read-fold");
+      if (group.key === "goal") fdAddClass(details, "case-purpose");
+    }
     const label = this.dependencies.fullSections && group.key === "goal" ? "\u6848\u5377\u76EE\u6807" : (_a = labels[group.key]) != null ? _a : group.label;
     const count = this.dependencies.fullSections && group.items.length === 1 ? "" : ` \xB7 ${group.items.length}`;
     fdCreateEl(details, "summary", { text: label + count });
@@ -4194,7 +4253,14 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
     if (!presentation.related.length)
       return;
     const compact = this.dependencies.fullSections === true;
-    const section2 = compact ? panelFold(container, "flowdesk-case-related", "case-related", "\u76F8\u5173\u8D44\u6599") : createSection(container, "\u7CBE\u9009\u5165\u53E3", "flowdesk-case-related");
+    const simple = compact && presentation.related.reduce((count, group) => count + group.targets.length, 0) <= 3;
+    const section2 = compact ? panelFold(
+      container,
+      simple ? "flowdesk-case-related read-fold few-refs" : "flowdesk-case-related",
+      "case-related",
+      "\u76F8\u5173\u8D44\u6599",
+      simple && !state.staleReason && !state.error
+    ) : createSection(container, "\u7CBE\u9009\u5165\u53E3", "flowdesk-case-related");
     if (!compact || this.dependencies.editCase) {
       const edit = fdCreateEl(section2, "button", { cls: "flowdesk-edit-entries", text: "\u7F16\u8F91\u5165\u53E3", attr: { "aria-label": "\u7F16\u8F91\u7CBE\u9009\u5165\u53E3" } });
       edit.addEventListener("click", (event) => {
@@ -4203,6 +4269,7 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
       });
     }
     this.referenceList.render(section2, state.casePath, presentation.related, {
+      simple,
       open: (target, event) => this.dependencies.openRelated(target, state.casePath, event),
       icon: (_a = this.dependencies.icon) != null ? _a : compact ? (element) => panelIcon(element, "file") : void 0
     });
@@ -4320,9 +4387,10 @@ ${summary}
     }
   }
 };
-function panelFold(container, cls, key, label) {
+function panelFold(container, cls, key, label, open2 = false) {
   const details = fdCreateEl(container, "details", { cls, attr: { "data-disclosure-key": key } });
   fdCreateEl(details, "summary", { text: label });
+  details.open = open2;
   return details;
 }
 function createSection(container, title, className, count) {

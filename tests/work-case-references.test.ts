@@ -90,3 +90,32 @@ test("same filenames with the same three trailing directories expose the earlier
   assert.match(links[1].allText().join(" "),/\/beta\//);
   assert.notEqual(links[0].attrs["aria-label"],links[1].attrs["aria-label"]);
 });
+
+test("the panel flattens up to three links and preserves raw keyboard targets and refresh guards", async () => {
+  const state = sample();
+  const raw = "[[Notes/Docs/Exact Target|资料名称]]";
+  state.model.related = { project: null, plans: ["Plans/one.md"], docs: [raw], sessions: [], related: ["https://example.org"] };
+  const opened: string[] = [];
+  const view = new WorkCaseDashboardRenderer({
+    fullSections: true, refresh() {}, openTask() {}, openCaseSource() {},
+    openRelated(target, _, event) { opened.push((event?.metaKey ? "meta:" : "") + target); },
+  });
+  const root = new TestElement();
+  view.render(root as unknown as HTMLElement, state);
+  const section = related(root);
+  assert.equal(section.open, true);
+  assert.equal(section.findByClass("flowdesk-case-reference-search").length, 0);
+  const links = section.findByClass("simple-refs")[0].findByClass("flowdesk-case-related-link");
+  assert.equal(links.length, 3);
+  assert.match(links[1].textContent, /资料名称/);
+  emit(links[1], "keydown", {key: "Enter", metaKey: true});
+  await links[2].click();
+  assert.deepEqual(opened, ["meta:" + raw, "https://example.org"]);
+  state.model.related.docs.push("Docs/another.md");
+  const next = new TestElement();
+  view.render(next as unknown as HTMLElement, state);
+  assert.equal(related(next).open, false);
+  assert.equal(related(next).findByClass("flowdesk-case-reference-search").length, 1);
+  await links[1].click();
+  assert.equal(opened.length, 2);
+});

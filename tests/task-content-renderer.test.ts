@@ -27,9 +27,9 @@ test("all Markdown and repeated rounds remain readable with a single static acce
 
 const readingContent=(domainSections:any[],records:any)=>({taskId:"Tasks/Reading.md",goal:"",why:"",scopeText:"",steps:"",domainSections,records,requirements:[],scenarios:[],acceptance:[]});
 
-const renderReadingContent=(content:TaskContent,panelModel?:DashboardViewModel)=>{
+const renderReadingContent=(content:TaskContent,panelModel?:DashboardViewModel,panelOriginalStale=false)=>{
   const root=new TestElement();
-  new TaskContentRenderer({panelModel,renderMarkdown:async(text,element)=>{element.textContent=text;},openSource:async()=>{}}).render(root as unknown as HTMLElement,content);
+  new TaskContentRenderer({panelModel,panelOriginalStale,renderMarkdown:async(text,element)=>{element.textContent=text;},openSource:async()=>{}}).render(root as unknown as HTMLElement,content);
   return root;
 };
 const disclosureByKey=(root:TestElement,key:string)=>root.querySelectorAll("details").find(element=>element.getAttribute("data-disclosure-key")===key)!;
@@ -245,7 +245,7 @@ const panelModelFor = (content: TaskContent, currentTask: SnapshotTaskSummary, o
 const panelChapterKeys = (root: TestElement) =>
   root.findByClass("flowdesk-panel-task-reading")[0].children.map(element => element.getAttribute("data-disclosure-key"));
 
-test("the Task panel shows the goal, active progress and checklist before folded acceptance", () => {
+test("the Task panel shows the goal, active progress and checklist before brief acceptance and specification", () => {
   const content: TaskContent = {
     ...readingContent([panelProgress], {execution: [], verification: [], delivery: []}),
     goal: "目标原文", steps: "- [x] **先做**\n- [ ] 待做", why: "背景原文", scopeText: "范围原文", requirements: [{text: "需求原文"}],
@@ -269,9 +269,9 @@ test("the Task panel shows the goal, active progress and checklist before folded
   assert.match(focus.textContent, /本轮进展原文.*本轮下一步原文/);
   assert.doesNotMatch(focus.textContent, /旧计划|旧进展/);
   const acceptance = disclosureByKey(active, "acceptance");
-  assert.equal(acceptance.open, false);
+  assert.equal(acceptance.open, true);
   assert.equal(acceptance.querySelectorAll("summary")[0].textContent, "验收标准 · 原文已勾选 1/3");
-  assert.equal(disclosureByKey(active, "task-specification").open, false);
+  assert.equal(disclosureByKey(active, "task-specification").open, true);
   assert.equal(disclosureByKey(active, "panel-progress-history").open, false);
 });
 
@@ -368,5 +368,38 @@ test("the Task panel keeps unknown, contradictory and stale lifecycle observatio
     assert.equal(root.findByClass("flowdesk-panel-task-results").length, 0);
     assert.equal(disclosureByKey(root, "result:execution").open, false);
     assert.ok(disclosureByKey(root, "panel-progress-history"));
+  }
+});
+
+test("Task panel keeps long, formatted or stale content folded and respects saved choices for short groups", () => {
+  const content: TaskContent = {
+    ...readingContent([], {execution: [], verification: [], delivery: []}),
+    why: "简短背景", acceptance: [{text: "验收项"}],
+  };
+  const task = {status: "open", status_is_completed: false};
+  const model = panelModelFor(content, task);
+  const first = renderReadingContent(content, model);
+  const keys = ["acceptance", "task-specification"];
+  for (const key of keys) {
+    assert.equal(disclosureByKey(first, key).open, true);
+    disclosureByKey(first, key).open = false;
+  }
+  const cache = new ReadingStateCache();
+  cache.capture("panel-task", first as unknown as HTMLElement);
+  const refreshed = renderReadingContent(content, model);
+  cache.restore("panel-task", refreshed as unknown as HTMLElement);
+  const stale = renderReadingContent(content, panelModelFor(content, task, {stale: true}));
+  const oldOriginal = renderReadingContent(content, model, true);
+  for (const root of [refreshed, stale, oldOriginal])
+    for (const key of keys) assert.equal(disclosureByKey(root, key).open, false);
+
+  for (const text of ["长".repeat(97), "甲\n乙\n丙\n丁", "|标题|\n|---|", "```ts\nfn()\n```"]) {
+    const long = {...content, why: text, acceptance: [{text}]};
+    const rendered = renderReadingContent(long, panelModelFor(long, task));
+    for (const key of keys) {
+      const group = disclosureByKey(rendered, key);
+      assert.equal(group.open, false);
+      assert.ok(group.textContent.includes(text));
+    }
   }
 });

@@ -3568,6 +3568,306 @@ body .flowdesk-dashboard-settings .setting-item-control input:not([type="checkbo
 .flowdesk-panel-activity :is([data-state="waiting"], [data-state="interrupted"]) { color: var(--fd-amber); }
 .flowdesk-panel-activity [data-state="error"] { color: var(--fd-red); }
 
+/* Codex sidebar. Disclosures point down/up; navigation rows keep their right chevron. */
+.fd-panel #view details:not(.flowdesk-callout) > summary {
+  position: relative;
+  box-sizing: border-box;
+  padding-inline-end: 25px;
+  line-height: 1.45;
+  min-height: 33px;
+  cursor: pointer;
+  list-style: none;
+}
+.fd-panel #view details:not(.flowdesk-callout) > summary::-webkit-details-marker { display: none; }
+.fd-panel #view details:not(.flowdesk-callout) > summary::marker { content: ""; }
+.fd-panel #view details:not(.flowdesk-callout) > summary::before { content: none; }
+.fd-panel #view details:not(.flowdesk-callout) > summary::after,
+.fd-panel #view button[aria-expanded] .quick-arrow {
+  content: "";
+  display: block;
+  position: absolute;
+  box-sizing: border-box;
+  top: 50%;
+  inset-inline-end: 4px;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  padding: 0;
+  color: var(--fd-dim);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-72%) rotate(45deg);
+  pointer-events: none;
+}
+.fd-panel #view details[open]:not(.flowdesk-callout) > summary::after,
+.fd-panel #view button[aria-expanded=true] .quick-arrow {
+  color: var(--interactive-accent);
+  transform: translateY(-25%) rotate(225deg);
+}
+.fd-panel #view details:not(.flowdesk-callout) > summary:is(:hover,:focus-visible)::after,
+.fd-panel #view button[aria-expanded]:is(:hover,:focus-visible) .quick-arrow { color: var(--interactive-accent); }
+.fd-panel #view details > summary:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.fd-panel .flowdesk-panel-activity > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 2px;
+}
+.fd-panel .flowdesk-panel-activity > summary > span { margin-inline-end: 5px; }
+.fd-panel .flowdesk-panel-activity > summary > time { margin-inline-end: auto; }
+
+/* Keep the objective, progress and next action in one reading column. */
+.fd-panel #view[data-page="case"] .flowdesk-case-header { margin: 0 0 2px; padding: 0; border: 0; }
+.fd-panel #view .flowdesk-case-header-top { align-items: center; margin: 0 0 6px; }
+.fd-panel #view .flowdesk-case-header .flowdesk-case-heading { margin: 0; padding: 0; line-height: 1.45; }
+.fd-panel #view .flowdesk-case-heading button { font-size: 18px; font-weight: 650; letter-spacing: .005em; }
+.fd-panel #view .flowdesk-case-header-top :is(.flowdesk-session-kind, .flowdesk-case-status) { font-size: 12px; font-weight: 550; }
+.fd-panel #view .flowdesk-case-current.reading-current {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px 0 14px;
+  margin: 0;
+  border-block-end: 1px solid var(--fd-line);
+}
+.fd-panel #view .story { margin: 0; padding: 0; background: none; min-width: 0; }
+.fd-panel #view .story-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--fd-dim);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 550;
+  margin: 0 0 4px;
+}
+.fd-panel #view .story-time { margin-inline-start: auto; font-weight: 400; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.fd-panel #view .story-body { color: var(--fd-ink); font-size: 14px; line-height: 1.65; text-wrap: pretty; }
+.fd-panel #view :is(.story-body, .read-fold .markdown-rendered, .quick-copy) > p { margin: 0; }
+.fd-panel #view :is(.story-body, .read-fold .markdown-rendered, .quick-copy) > p + p { margin-top: 7px; }
+.fd-panel #view :is(.story-now, .story-next) p { text-wrap: balance; }
+.fd-panel #view .story-next .story-head { color: var(--fd-blue); }
+.fd-panel #view .story-next .story-body { font-weight: 550; }
+.fd-panel #view :is(.story-ask, .story-stop) { display: flex; align-items: flex-start; gap: 9px; }
+.fd-panel #view :is(.story-ask, .story-stop) .story-head { flex: none; margin: 2px 0 0; font-weight: 600; color: var(--fd-amber); }
+.fd-panel #view :is(.story-ask, .story-stop) .story-body { font-size: 13px; min-width: 0; color: var(--fd-text); }
+.fd-panel #view .story-stop .story-head { color: var(--fd-red); }
+.fd-panel #view .story-stop { padding-bottom: 11px; border-bottom: 1px solid var(--fd-line); }
+@media (max-width: 345px) {
+  .fd-panel #view :is(.story-ask, .story-stop) { display: block; }
+  .fd-panel #view :is(.story-ask, .story-stop) .story-head { margin: 0 0 4px; }
+}
+
+.fd-panel #view .flowdesk-case-tasks { padding: 0; margin: 13px 0 2px; }
+.fd-panel #view .flowdesk-case-tasks.empty-tasks { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--fd-line); }
+.fd-panel #view .flowdesk-case-tasks .flowdesk-case-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.fd-panel #view .flowdesk-case-section-count { color: var(--fd-dim); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.fd-panel #view .read-track { height: 4px; margin: 9px 0 5px; border-radius: 4px; background: var(--fd-line); overflow: hidden; }
+.fd-panel #view .read-track > div { height: 100%; border-radius: 4px; background: var(--fd-tealfill); }
+.fd-panel #view .flowdesk-case-tasks button.flowdesk-case-task-row { padding: 9px 0; min-height: 41px; text-align: start; }
+.fd-panel #view .flowdesk-case-task-title-text { font-size: 13.5px; font-weight: 500; }
+.fd-panel #view .flowdesk-case-task-history > summary { color: var(--fd-dim); font-size: 13px; font-weight: 400; min-height: 38px; }
+.fd-panel #view :is(.flowdesk-case-task-history, .flowdesk-case-reference-group) > summary > span:last-child { margin-inline-start: auto; }
+.fd-panel #view .flowdesk-case-reference-group > summary { display: flex; align-items: center; }
+.fd-panel #view .flowdesk-case-record { margin-top: 0; display: block; }
+.fd-panel #view :is(.flowdesk-case-record-text, .flowdesk-case-progress-text).markdown-rendered { white-space: normal; }
+.fd-panel #view :is(.flowdesk-case-record-text, .flowdesk-case-progress-text) :is(code,pre) { white-space: pre-wrap; }
+.fd-panel #view .read-fold { margin: 0; border: 0; border-bottom: 1px solid var(--fd-line); }
+.fd-panel #view .read-fold > summary { padding-block: 10px; min-height: 40px; font-size: 14px; font-weight: 550; border: 0; }
+.fd-panel #view .read-fold[open] > summary { min-height: 34px; padding-bottom: 4px; }
+.fd-panel #view .case-purpose > summary { font-size: 12px; color: var(--fd-dim); padding-block: 8px; }
+.fd-panel #view .case-purpose[open] > summary { padding-bottom: 2px; }
+.fd-panel #view .read-fold .flowdesk-case-record-entry { margin: 0; padding: 0; border: 0; }
+.fd-panel #view .read-fold .flowdesk-case-record-entry + .flowdesk-case-record-entry { margin-top: 6px; }
+.fd-panel #view .read-fold .flowdesk-case-record-text { padding: 1px 0 12px; font-size: 13.5px; line-height: 1.65; text-wrap: pretty; color: var(--fd-text); }
+.fd-panel #view .read-fold .flowdesk-case-record-heading { padding-inline-start: 0; font-size: 13px; font-weight: 500; color: var(--fd-dim); }
+.fd-panel #view .read-fold ul:has(.task-list-item) { margin-block: 1px; }
+.fd-panel #view .read-fold li.task-list-item { line-height: 1.65; margin-block: 3px; }
+.fd-panel #view .read-fold li.task-list-item input[type=checkbox] { accent-color: var(--fd-green); }
+.fd-panel #view .case-recent .flowdesk-case-progress-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-bottom: 0; }
+.fd-panel #view .case-recent .flowdesk-case-progress-item { font-size: 13px; margin: 0; }
+.fd-panel #view .case-recent .flowdesk-case-progress-history { color: var(--fd-green); font-size: 12px; min-height: 35px; }
+.fd-panel #view .simple-refs { display: grid; gap: 2px; padding-bottom: 10px; }
+.fd-panel #view .simple-refs button { min-height: 36px; padding: 6px 0; }
+.fd-panel #view .flowdesk-panel-task-reading .flowdesk-acceptance-group[open] > summary { border-bottom: 0; padding-bottom: 5px; min-height: 36px; }
+.fd-panel #view .flowdesk-panel-task-reading .flowdesk-acceptance-group[open] { padding: 0 0 9px; }
+.fd-panel #view .flowdesk-panel-task-reading .flowdesk-acceptance-list { margin: 0; }
+
+/* Inline memory previews and the separate full-detail action. */
+.fd-panel .flowdesk-memory-toolbar:has(.close-all) { flex-wrap: nowrap; gap: 7px; }
+.fd-panel .flowdesk-memory-toolbar:has(.close-all) .flowdesk-memory-search { flex: 1 1 0; min-width: 0; }
+.fd-panel .flowdesk-memory-panel :is(.close-all,.quick-link,.inline-detail) {
+  color: var(--mem-accent);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  min-height: 26px;
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fd-panel .flowdesk-memory-panel :is(.close-all,.quick-link,.inline-detail):hover:not(:disabled) {
+  color: var(--mem-accent);
+  text-decoration: underline;
+}
+.fd-panel .flowdesk-memory-panel .close-all { flex: none; }
+.fd-panel .flowdesk-memory-panel .close-all:disabled {
+  opacity: 1;
+  color: color-mix(in srgb, var(--mem-dim) 70%, var(--mem-line));
+  cursor: default;
+}
+.fd-panel .flowdesk-memory-panel .flowdesk-memory-group > summary { min-height: 38px; }
+.fd-panel .flowdesk-memory-entry:has(.inline-detail) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: start;
+  column-gap: 9px;
+  min-width: 0;
+  border-bottom: 1px solid var(--mem-line);
+}
+.fd-panel .flowdesk-memory-entry .inline-detail {
+  position: relative;
+  align-self: start;
+  line-height: 20px;
+  font-size: 12px;
+  min-height: 34px;
+  margin: 4px 0 0 2px;
+  padding: 4px 2px 4px 6px;
+}
+.fd-panel .inline-detail::before {
+  content: "";
+  position: absolute;
+  inset-block: 10px;
+  inset-inline-start: -4px;
+  border-inline-start: 1px solid var(--mem-line);
+}
+.fd-panel .flowdesk-memory-entry button.flowdesk-memory-entry-open[aria-expanded] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  position: relative;
+  text-align: start;
+  padding: 11px 0 11px 21px;
+  border: 0;
+}
+.fd-panel .flowdesk-memory-entry-open .flowdesk-memory-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 20px;
+  min-width: 0;
+}
+.fd-panel .flowdesk-memory-entry .flowdesk-memory-entry-status { font-size: 11.5px; }
+.fd-panel .flowdesk-memory-entry .flowdesk-memory-description { font-size: 12px; line-height: 1.55; margin-top: 3px; text-wrap: pretty; }
+.fd-panel .flowdesk-memory-entry-open[aria-expanded=true] .flowdesk-memory-description { display: none; }
+.fd-panel .flowdesk-memory-entry-open[aria-expanded=true] .flowdesk-memory-entry-title { color: var(--mem-accent); }
+.fd-panel #view .flowdesk-memory-entry button[aria-expanded] .quick-arrow {
+  inset-inline: 4px auto;
+  top: 21px;
+  width: 7px;
+  height: 7px;
+}
+.fd-panel .flowdesk-memory-entry .inline-body {
+  grid-column: 1 / -1;
+  padding: 0 0 9px 21px;
+  margin-top: -2px;
+  min-width: 0;
+}
+.fd-panel .quick-copy { font: 400 13.5px/1.73 var(--font-interface); color: var(--mem-text); overflow-wrap: anywhere; text-wrap: pretty; }
+.fd-panel .quick-copy :is(ul, ol) { padding-inline-start: 1.4em; margin-block: 5px; }
+.fd-panel .inline-foot { display: flex; gap: 14px; margin-top: 4px; }
+.fd-panel .inline-foot .quick-link, .fd-panel .quick-muted { color: var(--mem-dim); font-size: 12px; }
+
+/* The filter is a centered text button. Only its open menu carries a checkmark. */
+.fd-panel .flowdesk-memory-toolbar .policy-picker { flex: 0 0 80px; min-width: 0; }
+.fd-panel .flowdesk-memory-toolbar :is(.policy-trigger,select[aria-label]) {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--fd-stroke);
+  border-radius: 9px;
+  color: var(--mem-ink);
+  background: var(--fd-paper);
+  white-space: nowrap;
+  text-align: center;
+  font: 500 13px/1.4 var(--font-interface);
+}
+.fd-panel .policy-caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fd-panel .flowdesk-memory-toolbar .policy-trigger:is(:hover,.filtered) {
+  border-color: color-mix(in srgb,var(--mem-accent) 46%,var(--mem-line));
+  color: var(--mem-accent);
+}
+.fd-panel .flowdesk-memory-toolbar .policy-trigger.filtered { background: var(--mem-tile); }
+.fd-panel .flowdesk-memory-toolbar .policy-trigger:is(:focus-visible,[aria-expanded="true"]) {
+  color: var(--mem-accent);
+  border-color: var(--mem-accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb,var(--mem-accent) 13%,transparent);
+}
+.fd-panel .policy-menu {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 4px;
+  width: min(120px, calc(100vw - 16px));
+  max-height: 252px;
+  overflow: auto;
+  border: 1px solid var(--mem-line);
+  border-radius: 11px;
+  background: var(--fd-paper);
+  color: var(--mem-ink);
+  box-shadow: 0 3px 7px #1424480a, 0 8px 22px #1424481d;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.fd-panel .policy-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  line-height: 20px;
+  min-height: 36px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 450;
+  white-space: nowrap;
+  user-select: none;
+}
+.fd-panel .policy-option.pointed { background: var(--mem-mat); }
+.fd-panel .policy-option[aria-selected=true] { color: var(--mem-accent); font-weight: 580; }
+.fd-panel .policy-option[aria-selected=true].pointed { background: var(--mem-tile); }
+.fd-panel .policy-option[aria-selected=true] .policy-mark {
+  flex: none;
+  width: 6px;
+  height: 11px;
+  margin: -3px 4px 0 0;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+@media (max-width: 345px) {
+  .fd-panel .flowdesk-memory-toolbar .policy-picker { flex-basis: 74px; }
+  .fd-panel .flowdesk-memory-toolbar :is(.policy-trigger,select[aria-label]) { width: 74px; padding-inline: 9px; font-size: 12.5px; }
+}
+
 /* ===== 文档中心（fd-dochub-*）：默认取 Obsidian 主题变量（背景 = 文档页）；用户手动切到与 Obsidian 相反的明暗时，改用各风格固定色板（取自 archify architecture 页预设）。
    data-theme 始终是生效明暗（缺省跟随 body.theme-*），data-style 是风格 ===== */
 .fd-dochub { --dh-radius:14px; --dh-font:var(--font-interface); --dh-title-font:var(--dh-font); --dh-mono:var(--dh-font); --dh-bg-image:none; --dh-bg-size:auto; --dh-card-fx:none; --dh-upper:none;

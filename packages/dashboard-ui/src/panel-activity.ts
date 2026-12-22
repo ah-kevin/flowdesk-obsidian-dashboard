@@ -39,20 +39,21 @@ function observation(parent: HTMLElement, item: ActivityObservation) {
 export function renderPanelActivity(parent: HTMLElement, activity?: PanelActivity): void {
   const workers = activity?.workers?.slice(0, 6) ?? [];
   if (!activity?.current && !workers.length) return;
-  const panel = workers.length
-    ? fdCreateEl(parent, "details", "flowdesk-panel-activity")
-    : fdCreateDiv(parent, "flowdesk-panel-activity");
-  const header = workers.length ? fdCreateEl(panel, "summary") : panel;
+  const details = workers.length
+    ? fdCreateEl(parent, "details", { cls: "flowdesk-panel-activity", attr: { "data-disclosure-key": "panel-activity" } })
+    : null;
+  const header = details ? fdCreateEl(details, "summary") : fdCreateDiv(parent, "flowdesk-panel-activity");
   if (activity?.current) {
     fdCreateSpan(header, { text: "最近观测", attr: { title: "当前会话最近观测" } });
     observation(header, activity.current);
   }
-  if (!workers.length) return;
+  if (!details) return;
   const current = header.textContent;
   const group = fdCreateSpan(header, { cls: "flowdesk-activity-count", attr: { title: "直属 Worker" } });
   fdCreateSpan(group, { text: "Worker " + workers.length });
   const attention = workers.filter(({ state }) =>
     state === "waiting" || state === "error" || state === "interrupted").length;
+  details.open = workers.length <= 3 && attention > 0;
   if (attention) {
     fdCreateSpan(group, {
       cls: "flowdesk-activity-attention", text: attention + " 待核",
@@ -65,7 +66,7 @@ export function renderPanelActivity(parent: HTMLElement, activity?: PanelActivit
     attention && attention + " 待核",
   ].filter(Boolean).join("，"));
   for (const worker of workers) {
-    const row = fdCreateDiv(panel, "flowdesk-activity-worker");
+    const row = fdCreateDiv(details, "flowdesk-activity-worker");
     fdCreateEl(row, "bdi", { text: worker.label });
     observation(row, worker);
   }
