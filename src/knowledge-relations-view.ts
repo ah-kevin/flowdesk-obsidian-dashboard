@@ -1,11 +1,14 @@
 import { App, ItemView, Notice, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
 import { knowledgeWarnings } from './knowledge-health';
 import { knowledgeIndex, knowledgeKind, knowledgeSlice, neighbors, type KnowledgeIndex, type KnowledgeNode } from './knowledge-links';
-import { mountKnowledgePlot } from './knowledge-plot';
+import { mountKnowledgePlot, type Direction } from './knowledge-plot';
 
 export const RELATIONS_VIEW = 'flowdesk-knowledge-relations';
 const kindLabels = {project:'项目', doc:'文档', plan:'方案', research:'调研'};
-type Direction = 'all' | 'in' | 'out';
+
+function isMainLeaf(app:App, leaf:WorkspaceLeaf) {
+  return !!app.workspace.rootSplit && leaf.getRoot() === app.workspace.rootSplit;
+}
 
 function button(parent: HTMLElement, title: string, run: () => void, glyph?: string) {
   const b = parent.createEl('button', {attr:{type:'button', 'aria-label':title, title}});
@@ -27,7 +30,7 @@ export async function openKnowledgeRelations(app: App, path: string | null) {
 
 async function revealRelations(app: App, path: string | null) {
   const {workspace} = app;
-  const existing = workspace.getLeavesOfType(RELATIONS_VIEW)[0];
+  const existing = workspace.getLeavesOfType(RELATIONS_VIEW).find(view => !isMainLeaf(app, view));
   const leaf = existing ?? workspace.getRightLeaf(false) ?? workspace.getLeaf('tab');
   if (!existing) await leaf.setViewState({type: RELATIONS_VIEW, active: true});
   await workspace.revealLeaf(leaf);
@@ -47,11 +50,12 @@ export class KnowledgeRelationsView extends ItemView {
   private timer?: number;
   private disposed = false;
   private query = '';
+  private expanding = false;
   private trail: (string | null)[] = [];
 
   constructor(leaf: WorkspaceLeaf) { super(leaf); }
   getViewType() { return RELATIONS_VIEW; }
-  getDisplayText() { return '知识关联'; }
+  getDisplayText() { return isMainLeaf(this.app, this.leaf) ? '知识图谱' : '知识关联'; }
   getIcon() { return 'network'; }
 
   async onOpen() {
@@ -97,29 +101,84 @@ export class KnowledgeRelationsView extends ItemView {
     this.render();
   }
 
+  /** The main view is an independent copy. It never replaces a pinned or unrelated tab. */
+  private async expand() {
+    if (this.disposed || this.expanding) return;
+    this.expanding = true;
+    const {workspace} = this.app;
+    let created: WorkspaceLeaf | undefined;
+    try {
+      const existing = workspace.getLeavesOfType(RELATIONS_VIEW).find(leaf =>
+        isMainLeaf(this.app, leaf) && !leaf.getViewState().pinned);
+      const target = existing ?? workspace.getLeaf('tab');
+      if (!existing) {
+        created = target;
+        await target.setViewState({type: RELATIONS_VIEW, active: true});
+      }
+      await workspace.revealLeaf(target);
+      if (!(target.view instanceof KnowledgeRelationsView)) throw Error('view unavailable');
+      const view = target.view;
+      view.center = this.center;
+      view.selected = this.selected;
+      view.follow = this.follow;
+      view.history = this.history;
+      view.depth = this.depth;
+      view.direction = this.direction;
+      view.query = this.query;
+      view.trail = this.trail.slice();
+      view.contentEl.scrollTop = 0;
+      view.render();
+    } catch {
+      if (created?.view instanceof KnowledgeRelationsView) created.detach();
+      new Notice('未能在主区域显示图谱。侧栏仍可使用。');
+    } finally {
+      this.expanding = false;
+    }
+  }
+
   private render() {
     if (this.disposed) return;
     const root = this.contentEl;
     const oldScroll = root.scrollTop;
-    const searchFocused = root.querySelector('input') === root.ownerDocument.activeElement;
+    const oldSearch = root.querySelector('input');
+    const searchFocused = oldSearch && oldSearch === root.ownerDocument.activeElement;
     this.plot?.destroy();
     this.plot = undefined;
     root.empty();
     const index = knowledgeIndex(this.app, this.history);
     const slice = knowledgeSlice(index, this.center, this.depth);
     const visible = new Set(slice.nodes.map(n => n.path));
-    if (!visible.has(this.selected)) this.selected = slice.nodes[0]?.path ?? '';
+    if (!visible.has(this.selected)) {
+      this.selected = slice.nodes[0]?.path ?? '';
+      this.direction = 'all';
+    }
     const header = root.createDiv({cls:'fd-rel-title'});
     button(header,'返回上个中心',() => this.focusPath(this.trail.pop() ?? null, false),'arrow-left').disabled = !this.trail.length;
     header.createEl('strong', {text: this.center ? '局部图谱' : '知识图谱'});
-    button(header, '全部知识', () => this.focusPath(null), 'globe');
-    button(header, this.follow ? '跟随当前资料，点击固定' : '已固定，点击跟随', () => {
+    button(header, '全部知识', () => this.focusPath(null), 'globe').disabled = !this.center;
+    const follow = button(header, '跟随当前资料', () => {
       this.follow = !this.follow;
       const path = this.app.workspace.getActiveFile()?.path;
-      if (this.follow && path && knowledgeKind(path)) this.focusPath(path);
-      else this.render();
-    }, this.follow ? 'locate' : 'pin').setAttribute('aria-pressed', String(!this.follow));
-    const tools = root.createDiv({cls:'fd-rel-tools'});
+      if (this.follow && path && knowledgeKind(path) && path !== this.center) this.focusPath(path);
+      else updateFollow();
+    });
+    const updateFollow = () => {
+      follow.empty();
+      setIcon(follow.createSpan(), this.follow ? 'locate' : 'pin');
+      follow.createSpan({text:this.follow ? '跟随中' : '已固定'});
+      follow.title = this.follow ? '跟随当前资料，点击固定' : '已固定，点击跟随';
+      follow.setAttribute('aria-label', follow.title);
+      follow.setAttribute('aria-pressed', String(!this.follow));
+    };
+    updateFollow();
+    if (!isMainLeaf(this.app, this.leaf)) {
+      const expand = button(header, '在主区域打开大图', () => void this.expand(), 'expand');
+      expand.createSpan({text:'大图'});
+      expand.addClass('fd-rel-expand');
+    }
+    const layout = root.createDiv({cls:'fd-rel-layout'});
+    const chart = layout.createDiv({cls:'fd-rel-chart'});
+    const tools = chart.createDiv({cls:'fd-rel-tools'});
     if (this.center) {
       for (const depth of [1,2] as const) {
         button(tools, depth === 1 ? '一层' : '两层', () => { this.depth = depth; this.render(); })
@@ -129,29 +188,37 @@ export class KnowledgeRelationsView extends ItemView {
     button(tools,'含历史',() => { this.history = !this.history; this.render(); })
       .setAttribute('aria-pressed',String(this.history));
     tools.createSpan({text: slice.nodes.length + ' 个节点 · ' + slice.edges.length + ' 条链接'});
-    if (index.unparsed) root.createDiv({text: index.unparsed + ' 份资料属性未就绪，解析后将刷新。',cls:'fd-rel-muted'});
+    if (index.unparsed) chart.createDiv({text: index.unparsed + ' 份资料属性未就绪，解析后将刷新。',cls:'fd-rel-muted'});
     if (!slice.nodes.length) {
-      root.createDiv({cls:'fd-rel-message',text:this.center
+      chart.createDiv({cls:'fd-rel-message',text:this.center
         ? '中心资料已移出范围、未解析或属于历史。可切换含历史，或返回全部知识。'
         : '暂无知识资料。项目、文档、方案与调研会随解析结果出现在这里。'});
       return;
     }
-    if (this.center) {
-      const name = index.documents.get(this.center)?.label;
-      if (name) root.createDiv({text:'中心 · '+name,cls:'fd-rel-center'});
-    }
-    const host = root.createDiv({cls:'fd-rel-plot'});
-    const summary = root.createDiv({cls:'fd-rel-controls'});
+    const host = chart.createDiv({cls:'fd-rel-plot'});
+    const summary = chart.createDiv({cls:'fd-rel-controls'});
     const legend = summary.createDiv({cls:'fd-rel-legend'});
     const controls = summary.createDiv({cls:'fd-rel-zoom'});
-    button(controls,'放大',() => this.plot?.zoom(1.3),'plus');
     button(controls,'缩小',() => this.plot?.zoom(1 / 1.3),'minus');
-    button(controls,'重置视图',() => this.plot?.reset(),'maximize');
+    button(controls,'放大',() => this.plot?.zoom(1.3),'plus');
+    button(controls,'重置视图',() => this.plot?.reset(),'scan');
     for (const [key, value] of Object.entries(kindLabels)) legend.createSpan({text:value, cls:'is-'+key});
-    const input = root.createEl('input', {attr:{type:'search',placeholder:'在当前范围查找资料…','aria-label':'在当前范围查找资料'}});
+    const reader = layout.createDiv({cls:'fd-rel-reader'});
+    const field = reader.createDiv({cls:'fd-rel-search'});
+    setIcon(field.createSpan(), 'search');
+    const input = field.createEl('input', {attr:{type:'search',placeholder:'在图中查找资料…','aria-label':'在当前范围查找资料'}});
     input.value = this.query;
-    const result = root.createDiv({cls:'fd-rel-results'});
-    const info = root.createDiv({cls:'fd-rel-detail'});
+    const result = reader.createDiv({cls:'fd-rel-results'});
+    const info = reader.createDiv({cls:'fd-rel-detail'});
+    const breadcrumb = chart.createDiv({cls:'fd-rel-center'});
+    const updateCenter = () => {
+      breadcrumb.empty();
+      if (!this.center || this.selected === this.center) return;
+      const path = this.center;
+      const title = index.documents.get(path)?.label ?? path;
+      const jump = button(breadcrumb,'返回中心 · '+title,() => choose(path),'crosshair');
+      jump.createSpan({text:'中心 · '+title});
+    };
     const choose = (path: string) => {
       if (this.disposed || !visible.has(path)) return;
       this.selected = path;
@@ -159,13 +226,16 @@ export class KnowledgeRelationsView extends ItemView {
       this.query = input.value = '';
       result.empty();
       if (!this.plot?.select(path)) drawPlot();
+      this.plot?.filter(this.direction);
+      updateCenter();
       this.details(info, index, visible, choose);
-      if (root.scrollTop > info.offsetTop) root.scrollTop = info.offsetTop;
+      reader.scrollTop = 0;
+      if (info.getBoundingClientRect().top < root.getBoundingClientRect().top) root.scrollTop = 0;
     };
     const drawPlot = () => {
       this.plot?.destroy();
       this.plot = mountKnowledgePlot(host, {...slice, center: this.center ?? slice.nodes[0].path,
-        selected:this.selected,onSelect:choose});
+        selected:this.selected, direction:this.direction, onSelect:choose});
     };
     const search = () => {
       this.query = input.value;
@@ -178,20 +248,36 @@ export class KnowledgeRelationsView extends ItemView {
     };
     drawPlot();
     input.addEventListener('input',search);
+    input.addEventListener('keydown', e => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        result.querySelector('button')?.click();
+      } else if (e.key === 'Escape' && input.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = '';
+        search();
+      }
+    });
     search();
+    updateCenter();
     this.details(info, index, visible, choose);
     if (searchFocused) input.focus({preventScroll:true});
     root.scrollTop = oldScroll;
   }
 
-  private row(container: HTMLElement, n: KnowledgeNode, choose:(path:string)=>void) {
+  private row(container: HTMLElement, n: KnowledgeNode, choose:(path:string)=>void, relation?:string) {
     const control = button(container,n.label,()=>choose(n.path));
     control.textContent = '';
-    control.title = n.path;
+    control.title = [n.label, relation, n.path].filter(Boolean).join('\n');
     control.className='fd-rel-row is-'+n.kind;
     control.createSpan({text:n.label});
     if (n.historical) control.createEl('small',{text:'历史'});
-    setIcon(control.createSpan(), 'chevron-right');
+    if (relation) {
+      control.createEl('small',{text:relation});
+      control.setAttribute('aria-label', n.label+' · '+relation);
+    } else setIcon(control.createSpan(), 'chevron-right');
   }
 
   private details(el: HTMLElement, index: KnowledgeIndex, visible:Set<string>, choose:(path:string)=>void) {
@@ -200,9 +286,12 @@ export class KnowledgeRelationsView extends ItemView {
     if (!n) return;
     const file = this.app.vault.getAbstractFileByPath(n.path);
     if (!(file instanceof TFile)) return;
-    const area = el.createDiv({cls:'fd-rel-selection'});
-    area.createEl('strong',{text:n.label});
-    area.createDiv({text:n.path,cls:'fd-rel-muted'});
+    const panel = el.createDiv({cls:'fd-rel-selection'});
+    const area = panel.createDiv({cls:'fd-rel-heading'});
+    const isCenter = n.path === this.center;
+    const kind = area.createSpan({cls:'fd-rel-kind is-'+n.kind,text:(isCenter ? '中心' : '已选')+' · '+kindLabels[n.kind]});
+    kind.title = n.path;
+    area.createEl('strong',{text:n.label,attr:{title:n.path}});
     const meta = this.app.metadataCache.getFileCache(file)?.frontmatter;
     if (!n.historical && meta?.status === 'draft') area.createDiv({cls:'fd-rel-message',text:'设计草稿，不能据此认定已经实施。'});
     if (n.historical) area.createDiv({cls:'fd-rel-message',text:'历史资料，仅供追溯。'});
@@ -210,16 +299,20 @@ export class KnowledgeRelationsView extends ItemView {
       const warnings = knowledgeWarnings(this.app, file);
       if (warnings.length) area.createDiv({cls:'fd-rel-message',text:warnings.join(' · ')});
     }
-    const actions = el.createDiv({cls:'fd-rel-tools'});
+    const actions = panel.createDiv({cls:'fd-rel-actions'});
     button(actions, '打开原文', () => {
       if (this.app.vault.getAbstractFileByPath(n.path) !== file) { this.render(); return; }
-      void this.app.workspace.getLeaf('tab').openFile(file).catch(()=>new Notice('未能打开原文，请核对文件位置。'));
+      const workspace = this.app.workspace;
+      const open = workspace.getLeavesOfType('markdown').find(leaf =>
+        isMainLeaf(this.app, leaf) && leaf.getViewState().state?.file === file.path);
+      const task = open ? workspace.revealLeaf(open) : workspace.getLeaf('tab').openFile(file);
+      void Promise.resolve(task).catch(()=>new Notice('未能打开原文，请核对文件位置。'));
     }).addClass('mod-cta');
-    button(actions,'以此为中心',()=>this.focusPath(n.path)).disabled = n.path === this.center;
+    if (!isCenter) button(actions,'以此为中心',()=>this.focusPath(n.path));
     const list = el.createDiv();
     const renderList = () => {
       list.empty();
-      const tabs = list.createDiv({cls:'fd-rel-tools'});
+      const tabs = list.createDiv({cls:'fd-rel-tabs'});
       const related = [...neighbors(index,n.path)].filter(p=>visible.has(p));
       const options: [Direction,string,string[]][] = [
         ['all','相邻',related],
@@ -227,12 +320,19 @@ export class KnowledgeRelationsView extends ItemView {
         ['out','本页指向',related.filter(p=>index.outgoing.get(n.path)?.has(p))],
       ];
       for (const [key,title,paths] of options) {
-        button(tabs,title+' '+paths.length,()=>{this.direction=key;renderList();})
-          .setAttribute('aria-pressed',String(this.direction===key));
+        button(tabs,title+' '+paths.length,()=>{
+          this.direction = key;
+          this.plot?.filter(key);
+          renderList();
+          list.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll:true});
+        }).setAttribute('aria-pressed',String(this.direction===key));
       }
       const paths = options.find(([key])=>key===this.direction)![2];
       if (!paths.length) list.createDiv({cls:'fd-rel-muted',text:'当前范围内没有此类链接。'});
-      for (const path of paths) this.row(list,index.documents.get(path)!,choose);
+      for (const path of paths) {
+        const mutual = index.incoming.get(n.path)?.has(path) && index.outgoing.get(n.path)?.has(path);
+        this.row(list,index.documents.get(path)!,choose,mutual ? '双向' : undefined);
+      }
     };
     renderList();
   }

@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mountKnowledgePlot } from "../src/knowledge-plot.ts";
+import { compactLabels, mountKnowledgePlot } from "../src/knowledge-plot.ts";
 import { TestElement } from "./support/dom.ts";
 
 function fixture() {
   const labels = new Map<string, [number, number]>();
+  const labelColors = new Map<string, string>();
+  const backgrounds: string[] = [];
+  let paint = "#000000";
   const arcs: number[][] = [];
   const lines: number[][] = [];
   const ctx = {
-    clearRect() { labels.clear(); arcs.length = lines.length = 0; },
-    beginPath() {}, stroke() {}, fill() {}, fillRect() {}, setTransform() {}, moveTo() {},
+    clearRect() { labels.clear(); labelColors.clear(); backgrounds.length = arcs.length = lines.length = 0; },
+    // The Electron canvas silently keeps the previous paint when the CSS expression is unsupported.
+    get fillStyle() { return paint; },
+    set fillStyle(value: string) { if (value && !value.includes("pow(")) paint = value; },
+    beginPath() {}, stroke() {}, fill() {}, fillRect() { backgrounds.push(paint); }, setTransform() {}, moveTo() {},
     arc(...args: number[]) { arcs.push(args); },
     lineTo(...args: number[]) { lines.push(args); },
     measureText(text: string) { return { width: Array.from(text).length * 12 }; },
-    fillText(text: string, x: number, y: number) { labels.set(text, [x, y]); },
+    fillText(text: string, x: number, y: number) { labels.set(text, [x, y]); labelColors.set(text, paint); },
   };
   const container = Object.assign(new TestElement(), { clientWidth: 260, clientHeight: 240 });
   const canvas = Object.assign(new TestElement("canvas"), {
@@ -26,7 +32,7 @@ function fixture() {
     handlers[`onpointer${type}`]?.call(handlers, { clientX, clientY, pointerId: 1, button: 0 } as PointerEvent);
   }
   return {
-    container, canvas, labels, arcs, lines, pointer, selected,
+    container, canvas, labels, labelColors, backgrounds, arcs, lines, pointer, selected,
     mount: (nodes: Parameters<typeof mountKnowledgePlot>[1]["nodes"], edges: { from: string; to: string }[] = []) =>
       mountKnowledgePlot(container as unknown as HTMLElement, {
         nodes, edges, center: "home", selected: "home", onSelect: path => selected.push(path),
@@ -81,5 +87,51 @@ test("空图可销毁，大图保留末尾指定中心并提示节点和边截�
   f.pointer("down", 130, 120);
   f.pointer("up", 130, 120);
   assert.deepEqual(f.selected, ["home"]);
+  plot.destroy();
+});
+
+test("主题中的未解析函数不会沿用节点颜色，优先使用浏览器算出的前景和背景", () => {
+  const f = fixture();
+  const style = {
+    getPropertyValue: () => "oklch(pow(0.995, 1) 0 283)",
+    backgroundColor: "oklch(0.995 0 283)", color: "oklch(0.36 0 283)",
+  };
+  Object.assign(f.container.ownerDocument, { defaultView: { getComputedStyle: () => style } });
+  const plot = f.mount([home, leaf]);
+  assert.deepEqual(f.backgrounds, [style.backgroundColor, style.backgroundColor]);
+  assert.equal(f.labelColors.get(leaf.label), style.color);
+  style.color = style.backgroundColor = style.getPropertyValue();
+  plot.reset();
+  assert.deepEqual(f.backgrounds, ["#ffffff", "#ffffff"]);
+  assert.equal(f.labelColors.get(leaf.label), "#212330");
+  plot.destroy();
+});
+
+test("图中短标题保留项目名、去掉重复前缀，同名时保留区分信息", () => {
+  const result = compactLabels([
+    {...home, label:"Alpha"},
+    {...leaf, label:"2026-05-01-Alpha 客户操作手册"},
+    {...leaf, path:"two", label:"Alpha-上线核对"},
+    {...leaf, path:"three", label:"Beta-上线核对"},
+    {...leaf, path:"four", label:"Beta 维护经验"},
+  ]);
+  assert.equal(result.get("home"), "Alpha");
+  assert.equal(result.get("leaf"), "客户操作手册");
+  assert.equal(result.get("two"), "Alpha-上线核对");
+  assert.equal(result.get("three"), "Beta-上线核对");
+});
+
+test("切换关系方向时只强调所选方向，保留其他节点作为上下文", () => {
+  const f = fixture();
+  const plot = f.mount([home, leaf, {...leaf, path:"third", label:"回读结果"}],
+    [{from:"home",to:"leaf"},{from:"third",to:"home"},{from:"third",to:"leaf"}]);
+  assert.equal(f.lines.length, 7);
+  plot.filter("in");
+  assert.equal(f.lines.length, 5);
+  plot.filter("out");
+  assert.equal(f.lines.length, 5);
+  assert.equal(f.labels.size, 3);
+  assert.equal(plot.select("third"), true);
+  assert.equal(f.lines.length, 7);
   plot.destroy();
 });

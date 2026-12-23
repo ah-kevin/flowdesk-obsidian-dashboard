@@ -10742,7 +10742,7 @@ function layout(center, points) {
     rings.push(others.splice(0, Math.min(size, capacity)));
   }
   rings.forEach((ring, i) => {
-    const radius = (i + 1) / rings.length;
+    const radius = rings.length === 2 && i === 0 ? 0.6 : (i + 1) / rings.length;
     ring.forEach((point, j) => {
       const angle = 2 * Math.PI * j / ring.length - (ring.length === 2 ? 0 : Math.PI / 2) + i * 0.17;
       positions.set(point, [radius * Math.cos(angle), radius * Math.sin(angle)]);
@@ -10750,22 +10750,74 @@ function layout(center, points) {
   });
   return positions;
 }
+function paint(ctx, value, fallback) {
+  ctx.fillStyle = fallback;
+  if (value && value !== "transparent" && value !== "rgba(0, 0, 0, 0)") ctx.fillStyle = value;
+  return ctx.fillStyle;
+}
+function compactLabels(nodes) {
+  var _a, _b, _c;
+  const prefix = /^([A-Za-z][A-Za-z0-9.]*)(?:\s+|\s*[-·_]\s*)/;
+  const names = nodes.map((n) => n.kind === "project" ? n.label : n.label.replace(/^\d{4}-\d{2}-\d{2}[-_ ]+/, "") || n.label);
+  const counts = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    const key = (_b = (_a = name.match(prefix)) == null ? void 0 : _a[1]) != null ? _b : name;
+    counts.set(key, ((_c = counts.get(key)) != null ? _c : 0) + 1);
+  }
+  const shortened = names.map((name, i) => {
+    var _a2;
+    const match = name.match(prefix);
+    if (!match || nodes[i].kind === "project" || ((_a2 = counts.get(match[1])) != null ? _a2 : 0) < 2) return name;
+    const tail = name.slice(match[0].length).trim();
+    return tail.length >= 4 ? tail : name;
+  });
+  const result = /* @__PURE__ */ new Map();
+  nodes.forEach((n, i) => {
+    const unique = shortened.indexOf(shortened[i]) === shortened.lastIndexOf(shortened[i]);
+    result.set(n.path, unique ? shortened[i] : n.label);
+  });
+  return result;
+}
 function fitLabel(ctx, label, width) {
   if (label.length <= 128 && ctx.measureText(label).width <= width) return label;
   const chars = Array.from(label.slice(0, 128));
+  const abridge = (keep) => {
+    const tail = Math.floor(keep * 0.4);
+    return chars.slice(0, keep - tail).join("") + "\u2026" + (tail ? chars.slice(-tail).join("") : "");
+  };
   let lo = 0, hi = chars.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    if (ctx.measureText(chars.slice(0, mid).join("") + "\u2026").width <= width) lo = mid;
+    if (ctx.measureText(abridge(mid)).width <= width) lo = mid;
     else hi = mid - 1;
   }
-  return chars.slice(0, lo).join("") + "\u2026";
+  return abridge(lo);
+}
+function lineBreaks(ctx, text3, limit, wrap) {
+  if (wrap && text3.length < 64 && ctx.measureText(text3).width > limit && ctx.measureText(text3).width <= limit * 2) {
+    const chars = Array.from(text3);
+    let best;
+    let score = Infinity;
+    for (let i = 2; i < chars.length - 1; i++) {
+      if (/[A-Za-z0-9]/.test(chars[i - 1]) && /[A-Za-z0-9]/.test(chars[i])) continue;
+      const first = chars.slice(0, i).join("").trim(), second = chars.slice(i).join("").trim();
+      if (/^[-、，。·）]/.test(second) || !first || !second) continue;
+      const w1 = ctx.measureText(first).width, w2 = ctx.measureText(second).width;
+      const cost = Math.abs(w1 - w2) + (/[\s-]/.test(chars[i - 1] + chars[i]) ? 0 : 15);
+      if (w1 <= limit && w2 <= limit && cost < score) {
+        best = [first, second];
+        score = cost;
+      }
+    }
+    if (best) return best;
+  }
+  return [fitLabel(ctx, text3, limit)];
 }
 function overlaps(a, b) {
   return a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 1 && b.y < a.y + a.h + 1;
 }
 function mountKnowledgePlot(container, spec) {
-  var _a, _b, _c, _d;
+  var _a, _b, _c, _d, _e;
   const doc = container.ownerDocument;
   const win = doc.defaultView;
   const canvas = doc.createElement("canvas");
@@ -10781,11 +10833,15 @@ function mountKnowledgePlot(container, spec) {
     container.appendChild(message);
     return { destroy: () => message.remove(), zoom(_factor) {
     }, select(_path) {
+      return false;
     }, reset() {
+    }, filter(_direction) {
     } };
   }
   const ctx = context;
   const positions = layout(center, points);
+  const captions = compactLabels(points);
+  let direction = (_b = spec.direction) != null ? _b : "all";
   const tip = doc.createElement("div");
   tip.style.cssText = "position:absolute;pointer-events:none;z-index:3;max-width:min(270px,90%);overflow-wrap:anywhere;max-height:45%;overflow:hidden;padding:5px 9px;font-size:12px;border-radius:6px;background:var(--background-primary,#fff);color:var(--text-normal,#222);box-shadow:0 2px 12px #0003";
   tip.hidden = true;
@@ -10793,7 +10849,7 @@ function mountKnowledgePlot(container, spec) {
   container.appendChild(canvas);
   container.appendChild(tip);
   let width = 0, height = 0, scale = 1, dx = 0, dy = 0;
-  let selected = (_b = nodes.get(spec.selected)) != null ? _b : center;
+  let selected = (_c = nodes.get(spec.selected)) != null ? _c : center;
   let hover;
   let drag;
   let labels = [];
@@ -10803,16 +10859,16 @@ function mountKnowledgePlot(container, spec) {
     frame = 0;
     if (destroyed || !width || !height) return;
     const small = width < 450 || height < 320;
-    const focus = hover != null ? hover : selected;
+    const focus = direction === "all" ? hover != null ? hover : selected : selected;
     const theme2 = (_a2 = container.closest) == null ? void 0 : _a2.call(container, '[data-theme="dark"],[data-theme="light"],.theme-dark,.theme-light,[data-dark]');
     const night = (theme2 == null ? void 0 : theme2.getAttribute("data-theme")) === "dark" || (theme2 == null ? void 0 : theme2.classList.contains("theme-dark")) || (theme2 == null ? void 0 : theme2.hasAttribute("data-dark"));
     const colors = night ? dark : light;
-    const css = (_b2 = win == null ? void 0 : win.getComputedStyle) == null ? void 0 : _b2.call(win, container);
-    const bg = (css == null ? void 0 : css.getPropertyValue("--background-primary").trim()) || (night ? "#1d1e25" : "#fff");
-    const text3 = (css == null ? void 0 : css.getPropertyValue("--text-normal").trim()) || (night ? "#f0eff6" : "#212330");
-    const margin = small ? 34 : 54;
-    const rx = Math.max(1, Math.min(width / 2 - margin, height * 0.7));
-    const ry = Math.max(1, Math.min(height / 2 - margin, width * 0.52));
+    const css = (_b2 = win == null ? void 0 : win.getComputedStyle) == null ? void 0 : _b2.call(win, tip);
+    const bg = paint(ctx, css == null ? void 0 : css.backgroundColor, night ? "#1d1e25" : "#ffffff");
+    const text3 = paint(ctx, css == null ? void 0 : css.color, night ? "#f0eff6" : "#212330");
+    const compact = points.length <= 12;
+    const rx = Math.max(1, Math.min(width / 2 - (small ? 38 : 72), height * 0.73));
+    const ry = Math.max(1, Math.min(height / 2 - (small ? compact ? 49 : 35 : 58), width * 0.55));
     ctx.clearRect(0, 0, width, height);
     for (const [p, [u, v]] of positions) {
       p.x = width / 2 + dx + u * rx * scale;
@@ -10820,19 +10876,20 @@ function mountKnowledgePlot(container, spec) {
       const base = points.length > 35 ? 2.4 : small ? 4 : 6;
       p.radius = p === center ? small ? 8 : 11 : Math.min(base + Math.sqrt(p.neighbors.size) * 0.65, small ? 7 : 10);
     }
+    const quiet = !hover && focus === center && direction === "all";
     for (const [a, b] of edges) {
       const x = b.x - a.x, y = b.y - a.y, d = Math.hypot(x, y);
       if (d <= a.radius + b.radius) continue;
-      const active = a === focus || b === focus;
-      ctx.strokeStyle = active ? colors[a === focus ? b.kind : a.kind] : night ? "#8886a5" : "#aaabc1";
-      ctx.lineWidth = active ? 1.35 : 1;
-      ctx.globalAlpha = active ? 0.74 : focus === center ? 0.48 : 0.24;
+      const active = a === focus && direction !== "in" || b === focus && direction !== "out";
+      ctx.strokeStyle = active ? colors[focus.kind] : night ? "#989cb9" : "#9397b4";
+      ctx.lineWidth = active ? 1.3 : 0.9;
+      ctx.globalAlpha = active ? quiet ? 0.56 : 0.87 : compact ? 0.25 : 0.14;
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      if (d > a.radius + b.radius + 13 && (active || edges.length <= 30)) {
-        const ux = x / d, uy = y / d;
-        const endX = b.x - ux * (b.radius + 3), endY = b.y - uy * (b.radius + 3);
+      const ux = x / d, uy = y / d;
+      ctx.moveTo(a.x + ux * a.radius, a.y + uy * a.radius);
+      ctx.lineTo(b.x - ux * b.radius, b.y - uy * b.radius);
+      if (d > a.radius + b.radius + 19 && active && (compact || !quiet)) {
+        const endX = a.x + ux * (d * 0.64), endY = a.y + uy * (d * 0.64);
         ctx.moveTo(endX - ux * 5 + uy * 3, endY - uy * 5 - ux * 3);
         ctx.lineTo(endX, endY);
         ctx.lineTo(endX - ux * 5 - uy * 3, endY - uy * 5 + ux * 3);
@@ -10868,10 +10925,16 @@ function mountKnowledgePlot(container, spec) {
     for (const p of visible) {
       if (labels.length >= (small ? 10 : 60)) break;
       const main = p === center || p === selected || p === hover;
-      const size = (small ? 11 : 12) + Number(main);
+      const size = (small ? 12 : 13) + Number(main);
       ctx.font = (main ? "600 " : "450 ") + size + "px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif";
-      const title = fitLabel(ctx, p.label || p.path, Math.min(small ? 114 : 180, width * 0.43));
-      const w = ctx.measureText(title).width + 8, h = size + 6;
+      const label = (small && scale < 1.6 ? captions.get(p.path) : p.label) || p.path;
+      const lines = lineBreaks(ctx, label, Math.min(small ? 122 : 212, width * 0.39), compact || main);
+      if (placeLabel(p, lines, size, main)) continue;
+      if (compact || main) placeLabel(p, [fitLabel(ctx, label, Math.min(86, width * 0.29))], size, main);
+    }
+    function placeLabel(p, lines, size, main) {
+      const w = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 8;
+      const lineHeight = size + 3, h = lines.length * lineHeight + 3;
       const gap = p.radius + 4;
       const vertical = [[p.x - w / 2, p.y + gap], [p.x - w / 2, p.y - gap - h]];
       if (p.y < height / 3) vertical.reverse();
@@ -10885,11 +10948,12 @@ function mountKnowledgePlot(container, spec) {
         ctx.fillRect(x, y, w, h);
         ctx.globalAlpha = 1;
         ctx.fillStyle = main ? colors[p.kind] : text3;
-        ctx.fillText(title, x + w / 2, y + h / 2 + 1);
+        lines.forEach((line, i) => ctx.fillText(line, x + w / 2, y + 2 + (i + 0.5) * lineHeight));
         labels.push(box);
         occupied.push(box);
-        break;
+        return true;
       }
+      return false;
     }
     if (truncated) {
       ctx.font = "11px sans-serif";
@@ -11027,9 +11091,9 @@ function mountKnowledgePlot(container, spec) {
   };
   const observer = (win == null ? void 0 : win.ResizeObserver) ? new win.ResizeObserver(resize) : null;
   if (observer) observer.observe(container);
-  else (_c = win == null ? void 0 : win.addEventListener) == null ? void 0 : _c.call(win, "resize", resize);
+  else (_d = win == null ? void 0 : win.addEventListener) == null ? void 0 : _d.call(win, "resize", resize);
   const theme = (win == null ? void 0 : win.MutationObserver) ? new win.MutationObserver(schedule) : null;
-  for (const el of [doc.body, doc.documentElement, (_d = container.closest) == null ? void 0 : _d.call(container, "[data-theme]")]) {
+  for (const el of [doc.body, doc.documentElement, (_e = container.closest) == null ? void 0 : _e.call(container, "[data-theme]")]) {
     if (el) theme == null ? void 0 : theme.observe(el, { attributes: true, attributeFilter: ["class", "data-theme", "data-dark"] });
   }
   resize();
@@ -11038,6 +11102,10 @@ function mountKnowledgePlot(container, spec) {
     zoom: (factor) => zoom(factor),
     reset,
     select,
+    filter(value) {
+      direction = value;
+      schedule();
+    },
     destroy() {
       var _a2;
       destroyed = true;
@@ -11057,6 +11125,9 @@ function mountKnowledgePlot(container, spec) {
 // src/knowledge-relations-view.ts
 var RELATIONS_VIEW = "flowdesk-knowledge-relations";
 var kindLabels = { project: "\u9879\u76EE", doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814" };
+function isMainLeaf(app, leaf) {
+  return !!app.workspace.rootSplit && leaf.getRoot() === app.workspace.rootSplit;
+}
 function button(parent, title, run, glyph) {
   const b = parent.createEl("button", { attr: { type: "button", "aria-label": title, title } });
   if (glyph) (0, import_obsidian3.setIcon)(b, glyph);
@@ -11079,14 +11150,14 @@ async function openKnowledgeRelations(app, path9) {
 async function revealRelations(app, path9) {
   var _a;
   const { workspace } = app;
-  const existing = workspace.getLeavesOfType(RELATIONS_VIEW)[0];
+  const existing = workspace.getLeavesOfType(RELATIONS_VIEW).find((view) => !isMainLeaf(app, view));
   const leaf = (_a = existing != null ? existing : workspace.getRightLeaf(false)) != null ? _a : workspace.getLeaf("tab");
   if (!existing) await leaf.setViewState({ type: RELATIONS_VIEW, active: true });
   await workspace.revealLeaf(leaf);
   if (leaf.view instanceof KnowledgeRelationsView) leaf.view.focusPath(path9);
   else new import_obsidian3.Notice("\u77E5\u8BC6\u5173\u8054\u9762\u677F\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
 }
-var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
+var KnowledgeRelationsView = class _KnowledgeRelationsView extends import_obsidian3.ItemView {
   constructor(leaf) {
     super(leaf);
     this.center = null;
@@ -11097,13 +11168,14 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     this.direction = "all";
     this.disposed = false;
     this.query = "";
+    this.expanding = false;
     this.trail = [];
   }
   getViewType() {
     return RELATIONS_VIEW;
   }
   getDisplayText() {
-    return "\u77E5\u8BC6\u5173\u8054";
+    return isMainLeaf(this.app, this.leaf) ? "\u77E5\u8BC6\u56FE\u8C31" : "\u77E5\u8BC6\u5173\u8054";
   }
   getIcon() {
     return "network";
@@ -11156,34 +11228,87 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     this.contentEl.scrollTop = 0;
     this.render();
   }
+  /** The main view is an independent copy. It never replaces a pinned or unrelated tab. */
+  async expand() {
+    if (this.disposed || this.expanding) return;
+    this.expanding = true;
+    const { workspace } = this.app;
+    let created;
+    try {
+      const existing = workspace.getLeavesOfType(RELATIONS_VIEW).find((leaf) => isMainLeaf(this.app, leaf) && !leaf.getViewState().pinned);
+      const target = existing != null ? existing : workspace.getLeaf("tab");
+      if (!existing) {
+        created = target;
+        await target.setViewState({ type: RELATIONS_VIEW, active: true });
+      }
+      await workspace.revealLeaf(target);
+      if (!(target.view instanceof _KnowledgeRelationsView)) throw Error("view unavailable");
+      const view = target.view;
+      view.center = this.center;
+      view.selected = this.selected;
+      view.follow = this.follow;
+      view.history = this.history;
+      view.depth = this.depth;
+      view.direction = this.direction;
+      view.query = this.query;
+      view.trail = this.trail.slice();
+      view.contentEl.scrollTop = 0;
+      view.render();
+    } catch (e) {
+      if ((created == null ? void 0 : created.view) instanceof _KnowledgeRelationsView) created.detach();
+      new import_obsidian3.Notice("\u672A\u80FD\u5728\u4E3B\u533A\u57DF\u663E\u793A\u56FE\u8C31\u3002\u4FA7\u680F\u4ECD\u53EF\u4F7F\u7528\u3002");
+    } finally {
+      this.expanding = false;
+    }
+  }
   render() {
-    var _a, _b, _c, _d;
+    var _a, _b, _c;
     if (this.disposed) return;
     const root = this.contentEl;
     const oldScroll = root.scrollTop;
-    const searchFocused = root.querySelector("input") === root.ownerDocument.activeElement;
+    const oldSearch = root.querySelector("input");
+    const searchFocused = oldSearch && oldSearch === root.ownerDocument.activeElement;
     (_a = this.plot) == null ? void 0 : _a.destroy();
     this.plot = void 0;
     root.empty();
     const index = knowledgeIndex(this.app, this.history);
     const slice = knowledgeSlice(index, this.center, this.depth);
     const visible = new Set(slice.nodes.map((n) => n.path));
-    if (!visible.has(this.selected)) this.selected = (_c = (_b = slice.nodes[0]) == null ? void 0 : _b.path) != null ? _c : "";
+    if (!visible.has(this.selected)) {
+      this.selected = (_c = (_b = slice.nodes[0]) == null ? void 0 : _b.path) != null ? _c : "";
+      this.direction = "all";
+    }
     const header = root.createDiv({ cls: "fd-rel-title" });
     button(header, "\u8FD4\u56DE\u4E0A\u4E2A\u4E2D\u5FC3", () => {
       var _a2;
       return this.focusPath((_a2 = this.trail.pop()) != null ? _a2 : null, false);
     }, "arrow-left").disabled = !this.trail.length;
     header.createEl("strong", { text: this.center ? "\u5C40\u90E8\u56FE\u8C31" : "\u77E5\u8BC6\u56FE\u8C31" });
-    button(header, "\u5168\u90E8\u77E5\u8BC6", () => this.focusPath(null), "globe");
-    button(header, this.follow ? "\u8DDF\u968F\u5F53\u524D\u8D44\u6599\uFF0C\u70B9\u51FB\u56FA\u5B9A" : "\u5DF2\u56FA\u5B9A\uFF0C\u70B9\u51FB\u8DDF\u968F", () => {
+    button(header, "\u5168\u90E8\u77E5\u8BC6", () => this.focusPath(null), "globe").disabled = !this.center;
+    const follow = button(header, "\u8DDF\u968F\u5F53\u524D\u8D44\u6599", () => {
       var _a2;
       this.follow = !this.follow;
       const path9 = (_a2 = this.app.workspace.getActiveFile()) == null ? void 0 : _a2.path;
-      if (this.follow && path9 && knowledgeKind(path9)) this.focusPath(path9);
-      else this.render();
-    }, this.follow ? "locate" : "pin").setAttribute("aria-pressed", String(!this.follow));
-    const tools = root.createDiv({ cls: "fd-rel-tools" });
+      if (this.follow && path9 && knowledgeKind(path9) && path9 !== this.center) this.focusPath(path9);
+      else updateFollow();
+    });
+    const updateFollow = () => {
+      follow.empty();
+      (0, import_obsidian3.setIcon)(follow.createSpan(), this.follow ? "locate" : "pin");
+      follow.createSpan({ text: this.follow ? "\u8DDF\u968F\u4E2D" : "\u5DF2\u56FA\u5B9A" });
+      follow.title = this.follow ? "\u8DDF\u968F\u5F53\u524D\u8D44\u6599\uFF0C\u70B9\u51FB\u56FA\u5B9A" : "\u5DF2\u56FA\u5B9A\uFF0C\u70B9\u51FB\u8DDF\u968F";
+      follow.setAttribute("aria-label", follow.title);
+      follow.setAttribute("aria-pressed", String(!this.follow));
+    };
+    updateFollow();
+    if (!isMainLeaf(this.app, this.leaf)) {
+      const expand = button(header, "\u5728\u4E3B\u533A\u57DF\u6253\u5F00\u5927\u56FE", () => void this.expand(), "expand");
+      expand.createSpan({ text: "\u5927\u56FE" });
+      expand.addClass("fd-rel-expand");
+    }
+    const layout2 = root.createDiv({ cls: "fd-rel-layout" });
+    const chart = layout2.createDiv({ cls: "fd-rel-chart" });
+    const tools = chart.createDiv({ cls: "fd-rel-tools" });
     if (this.center) {
       for (const depth of [1, 2]) {
         button(tools, depth === 1 ? "\u4E00\u5C42" : "\u4E24\u5C42", () => {
@@ -11197,46 +11322,58 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
       this.render();
     }).setAttribute("aria-pressed", String(this.history));
     tools.createSpan({ text: slice.nodes.length + " \u4E2A\u8282\u70B9 \xB7 " + slice.edges.length + " \u6761\u94FE\u63A5" });
-    if (index.unparsed) root.createDiv({ text: index.unparsed + " \u4EFD\u8D44\u6599\u5C5E\u6027\u672A\u5C31\u7EEA\uFF0C\u89E3\u6790\u540E\u5C06\u5237\u65B0\u3002", cls: "fd-rel-muted" });
+    if (index.unparsed) chart.createDiv({ text: index.unparsed + " \u4EFD\u8D44\u6599\u5C5E\u6027\u672A\u5C31\u7EEA\uFF0C\u89E3\u6790\u540E\u5C06\u5237\u65B0\u3002", cls: "fd-rel-muted" });
     if (!slice.nodes.length) {
-      root.createDiv({ cls: "fd-rel-message", text: this.center ? "\u4E2D\u5FC3\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\u3001\u672A\u89E3\u6790\u6216\u5C5E\u4E8E\u5386\u53F2\u3002\u53EF\u5207\u6362\u542B\u5386\u53F2\uFF0C\u6216\u8FD4\u56DE\u5168\u90E8\u77E5\u8BC6\u3002" : "\u6682\u65E0\u77E5\u8BC6\u8D44\u6599\u3002\u9879\u76EE\u3001\u6587\u6863\u3001\u65B9\u6848\u4E0E\u8C03\u7814\u4F1A\u968F\u89E3\u6790\u7ED3\u679C\u51FA\u73B0\u5728\u8FD9\u91CC\u3002" });
+      chart.createDiv({ cls: "fd-rel-message", text: this.center ? "\u4E2D\u5FC3\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\u3001\u672A\u89E3\u6790\u6216\u5C5E\u4E8E\u5386\u53F2\u3002\u53EF\u5207\u6362\u542B\u5386\u53F2\uFF0C\u6216\u8FD4\u56DE\u5168\u90E8\u77E5\u8BC6\u3002" : "\u6682\u65E0\u77E5\u8BC6\u8D44\u6599\u3002\u9879\u76EE\u3001\u6587\u6863\u3001\u65B9\u6848\u4E0E\u8C03\u7814\u4F1A\u968F\u89E3\u6790\u7ED3\u679C\u51FA\u73B0\u5728\u8FD9\u91CC\u3002" });
       return;
     }
-    if (this.center) {
-      const name = (_d = index.documents.get(this.center)) == null ? void 0 : _d.label;
-      if (name) root.createDiv({ text: "\u4E2D\u5FC3 \xB7 " + name, cls: "fd-rel-center" });
-    }
-    const host = root.createDiv({ cls: "fd-rel-plot" });
-    const summary = root.createDiv({ cls: "fd-rel-controls" });
+    const host = chart.createDiv({ cls: "fd-rel-plot" });
+    const summary = chart.createDiv({ cls: "fd-rel-controls" });
     const legend = summary.createDiv({ cls: "fd-rel-legend" });
     const controls = summary.createDiv({ cls: "fd-rel-zoom" });
-    button(controls, "\u653E\u5927", () => {
-      var _a2;
-      return (_a2 = this.plot) == null ? void 0 : _a2.zoom(1.3);
-    }, "plus");
     button(controls, "\u7F29\u5C0F", () => {
       var _a2;
       return (_a2 = this.plot) == null ? void 0 : _a2.zoom(1 / 1.3);
     }, "minus");
+    button(controls, "\u653E\u5927", () => {
+      var _a2;
+      return (_a2 = this.plot) == null ? void 0 : _a2.zoom(1.3);
+    }, "plus");
     button(controls, "\u91CD\u7F6E\u89C6\u56FE", () => {
       var _a2;
       return (_a2 = this.plot) == null ? void 0 : _a2.reset();
-    }, "maximize");
+    }, "scan");
     for (const [key, value] of Object.entries(kindLabels)) legend.createSpan({ text: value, cls: "is-" + key });
-    const input = root.createEl("input", { attr: { type: "search", placeholder: "\u5728\u5F53\u524D\u8303\u56F4\u67E5\u627E\u8D44\u6599\u2026", "aria-label": "\u5728\u5F53\u524D\u8303\u56F4\u67E5\u627E\u8D44\u6599" } });
+    const reader = layout2.createDiv({ cls: "fd-rel-reader" });
+    const field = reader.createDiv({ cls: "fd-rel-search" });
+    (0, import_obsidian3.setIcon)(field.createSpan(), "search");
+    const input = field.createEl("input", { attr: { type: "search", placeholder: "\u5728\u56FE\u4E2D\u67E5\u627E\u8D44\u6599\u2026", "aria-label": "\u5728\u5F53\u524D\u8303\u56F4\u67E5\u627E\u8D44\u6599" } });
     input.value = this.query;
-    const result = root.createDiv({ cls: "fd-rel-results" });
-    const info = root.createDiv({ cls: "fd-rel-detail" });
+    const result = reader.createDiv({ cls: "fd-rel-results" });
+    const info = reader.createDiv({ cls: "fd-rel-detail" });
+    const breadcrumb = chart.createDiv({ cls: "fd-rel-center" });
+    const updateCenter = () => {
+      var _a2, _b2;
+      breadcrumb.empty();
+      if (!this.center || this.selected === this.center) return;
+      const path9 = this.center;
+      const title = (_b2 = (_a2 = index.documents.get(path9)) == null ? void 0 : _a2.label) != null ? _b2 : path9;
+      const jump = button(breadcrumb, "\u8FD4\u56DE\u4E2D\u5FC3 \xB7 " + title, () => choose(path9), "crosshair");
+      jump.createSpan({ text: "\u4E2D\u5FC3 \xB7 " + title });
+    };
     const choose = (path9) => {
-      var _a2;
+      var _a2, _b2;
       if (this.disposed || !visible.has(path9)) return;
       this.selected = path9;
       this.direction = "all";
       this.query = input.value = "";
       result.empty();
       if (!((_a2 = this.plot) == null ? void 0 : _a2.select(path9))) drawPlot();
+      (_b2 = this.plot) == null ? void 0 : _b2.filter(this.direction);
+      updateCenter();
       this.details(info, index, visible, choose);
-      if (root.scrollTop > info.offsetTop) root.scrollTop = info.offsetTop;
+      reader.scrollTop = 0;
+      if (info.getBoundingClientRect().top < root.getBoundingClientRect().top) root.scrollTop = 0;
     };
     const drawPlot = () => {
       var _a2, _b2;
@@ -11245,6 +11382,7 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
         ...slice,
         center: (_b2 = this.center) != null ? _b2 : slice.nodes[0].path,
         selected: this.selected,
+        direction: this.direction,
         onSelect: choose
       });
     };
@@ -11259,19 +11397,36 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     };
     drawPlot();
     input.addEventListener("input", search);
+    input.addEventListener("keydown", (e) => {
+      var _a2;
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        (_a2 = result.querySelector("button")) == null ? void 0 : _a2.click();
+      } else if (e.key === "Escape" && input.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = "";
+        search();
+      }
+    });
     search();
+    updateCenter();
     this.details(info, index, visible, choose);
     if (searchFocused) input.focus({ preventScroll: true });
     root.scrollTop = oldScroll;
   }
-  row(container, n, choose) {
+  row(container, n, choose, relation) {
     const control = button(container, n.label, () => choose(n.path));
     control.textContent = "";
-    control.title = n.path;
+    control.title = [n.label, relation, n.path].filter(Boolean).join("\n");
     control.className = "fd-rel-row is-" + n.kind;
     control.createSpan({ text: n.label });
     if (n.historical) control.createEl("small", { text: "\u5386\u53F2" });
-    (0, import_obsidian3.setIcon)(control.createSpan(), "chevron-right");
+    if (relation) {
+      control.createEl("small", { text: relation });
+      control.setAttribute("aria-label", n.label + " \xB7 " + relation);
+    } else (0, import_obsidian3.setIcon)(control.createSpan(), "chevron-right");
   }
   details(el, index, visible, choose) {
     var _a;
@@ -11280,9 +11435,12 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     if (!n) return;
     const file = this.app.vault.getAbstractFileByPath(n.path);
     if (!(file instanceof import_obsidian3.TFile)) return;
-    const area = el.createDiv({ cls: "fd-rel-selection" });
-    area.createEl("strong", { text: n.label });
-    area.createDiv({ text: n.path, cls: "fd-rel-muted" });
+    const panel = el.createDiv({ cls: "fd-rel-selection" });
+    const area = panel.createDiv({ cls: "fd-rel-heading" });
+    const isCenter = n.path === this.center;
+    const kind = area.createSpan({ cls: "fd-rel-kind is-" + n.kind, text: (isCenter ? "\u4E2D\u5FC3" : "\u5DF2\u9009") + " \xB7 " + kindLabels[n.kind] });
+    kind.title = n.path;
+    area.createEl("strong", { text: n.label, attr: { title: n.path } });
     const meta = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
     if (!n.historical && (meta == null ? void 0 : meta.status) === "draft") area.createDiv({ cls: "fd-rel-message", text: "\u8BBE\u8BA1\u8349\u7A3F\uFF0C\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u5DF2\u7ECF\u5B9E\u65BD\u3002" });
     if (n.historical) area.createDiv({ cls: "fd-rel-message", text: "\u5386\u53F2\u8D44\u6599\uFF0C\u4EC5\u4F9B\u8FFD\u6EAF\u3002" });
@@ -11290,40 +11448,53 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
       const warnings = knowledgeWarnings(this.app, file);
       if (warnings.length) area.createDiv({ cls: "fd-rel-message", text: warnings.join(" \xB7 ") });
     }
-    const actions = el.createDiv({ cls: "fd-rel-tools" });
+    const actions = panel.createDiv({ cls: "fd-rel-actions" });
     button(actions, "\u6253\u5F00\u539F\u6587", () => {
       if (this.app.vault.getAbstractFileByPath(n.path) !== file) {
         this.render();
         return;
       }
-      void this.app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian3.Notice("\u672A\u80FD\u6253\u5F00\u539F\u6587\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
+      const workspace = this.app.workspace;
+      const open2 = workspace.getLeavesOfType("markdown").find((leaf) => {
+        var _a2;
+        return isMainLeaf(this.app, leaf) && ((_a2 = leaf.getViewState().state) == null ? void 0 : _a2.file) === file.path;
+      });
+      const task = open2 ? workspace.revealLeaf(open2) : workspace.getLeaf("tab").openFile(file);
+      void Promise.resolve(task).catch(() => new import_obsidian3.Notice("\u672A\u80FD\u6253\u5F00\u539F\u6587\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
     }).addClass("mod-cta");
-    button(actions, "\u4EE5\u6B64\u4E3A\u4E2D\u5FC3", () => this.focusPath(n.path)).disabled = n.path === this.center;
+    if (!isCenter) button(actions, "\u4EE5\u6B64\u4E3A\u4E2D\u5FC3", () => this.focusPath(n.path));
     const list2 = el.createDiv();
     const renderList = () => {
+      var _a2, _b;
       list2.empty();
-      const tabs = list2.createDiv({ cls: "fd-rel-tools" });
+      const tabs = list2.createDiv({ cls: "fd-rel-tabs" });
       const related = [...neighbors(index, n.path)].filter((p) => visible.has(p));
       const options = [
         ["all", "\u76F8\u90BB", related],
         ["in", "\u5F15\u7528\u672C\u9875", related.filter((p) => {
-          var _a2;
-          return (_a2 = index.incoming.get(n.path)) == null ? void 0 : _a2.has(p);
+          var _a3;
+          return (_a3 = index.incoming.get(n.path)) == null ? void 0 : _a3.has(p);
         })],
         ["out", "\u672C\u9875\u6307\u5411", related.filter((p) => {
-          var _a2;
-          return (_a2 = index.outgoing.get(n.path)) == null ? void 0 : _a2.has(p);
+          var _a3;
+          return (_a3 = index.outgoing.get(n.path)) == null ? void 0 : _a3.has(p);
         })]
       ];
       for (const [key, title, paths3] of options) {
         button(tabs, title + " " + paths3.length, () => {
+          var _a3, _b2;
           this.direction = key;
+          (_a3 = this.plot) == null ? void 0 : _a3.filter(key);
           renderList();
+          (_b2 = list2.querySelector('[aria-pressed="true"]')) == null ? void 0 : _b2.focus({ preventScroll: true });
         }).setAttribute("aria-pressed", String(this.direction === key));
       }
       const paths2 = options.find(([key]) => key === this.direction)[2];
       if (!paths2.length) list2.createDiv({ cls: "fd-rel-muted", text: "\u5F53\u524D\u8303\u56F4\u5185\u6CA1\u6709\u6B64\u7C7B\u94FE\u63A5\u3002" });
-      for (const path9 of paths2) this.row(list2, index.documents.get(path9), choose);
+      for (const path9 of paths2) {
+        const mutual = ((_a2 = index.incoming.get(n.path)) == null ? void 0 : _a2.has(path9)) && ((_b = index.outgoing.get(n.path)) == null ? void 0 : _b.has(path9));
+        this.row(list2, index.documents.get(path9), choose, mutual ? "\u53CC\u5411" : void 0);
+      }
     };
     renderList();
   }
