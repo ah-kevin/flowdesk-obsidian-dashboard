@@ -13,7 +13,14 @@ import type { TaskNavigationOrigin, NavigationModifiers } from "./task-navigatio
 import { CaseReferenceList } from "./case-reference-list.js";
 import type { DashboardAction } from "./host-types.js";
 import { parseQuotedProgress, renderProgressEvents } from "./progress-history.js";
-import { createWorkCasePresentation, hasWorkCaseCurrentItem, type WorkCasePresentation, type WorkCaseTaskPresentation, } from "./work-case-presentation.js";
+import { caseTaskBranches, type CaseTaskBranch, createWorkCasePresentation, hasWorkCaseCurrentItem, type WorkCasePresentation, type WorkCaseTaskPresentation, } from "./work-case-presentation.js";
+
+export const CORE_SOURCE_LABEL = {
+  fixed: "固定路径",
+  "claude-installed": "Claude 安装登记",
+  "codex-cache": "Codex 缓存候选",
+} satisfies Record<CoreResolution["source"], string>;
+
 type WorkCaseSectionPresentation = WorkCasePresentation["sections"][number];
 type TaskObservation = "current" | "partial" | "stale";
 
@@ -141,6 +148,7 @@ export class WorkCaseDashboardRenderer {
             ["pending", "story-ask", "待确认", "ask", "上次记录的待处理事项"],
         ] as const;
         const current = fdCreateDiv(container, "flowdesk-case-current reading-current");
+        this.renderCurrentWarning(current, state);
         if (tasks !== "current") {
             fdCreateDiv(current, { cls: "flowdesk-case-stale-warning", text: state.staleReason || state.error || "关联读取不完整，仅显示已读取的任务。" });
         }
@@ -176,10 +184,13 @@ export class WorkCaseDashboardRenderer {
             attr: { title: state.casePath, "data-disclosure-key": "case-source" },
         });
         const core = state.coreInfo;
-        const observationLabel = state.staleReason || (compact && state.error) ? "旧数据" : health === "healthy"
-            ? compact ? "读取信息" : "来源读取完整" : "关联读取不完整";
+        const format = state.model?.current.formatStatus;
+        let observationLabel = compact ? "读取信息" : "来源读取完整";
+        if (state.staleReason || (compact && state.error)) observationLabel = "旧数据";
+        else if (health !== "healthy") observationLabel = "关联读取不完整";
+        else if (format === "partial" || format === "unparsed") observationLabel = "当前进展需核对";
         fdCreateEl(observation, "summary", { text: `${observationLabel}${core && !compact ? ` · Core ${core.version}` : ""}` });
-        const coreDetails = core ? `\n${compact ? `Core ${core.version} · ` : ""}${core.source} · ${core.root}` : "";
+        const coreDetails = core ? `\n${compact ? `Core ${core.version} · ` : ""}${CORE_SOURCE_LABEL[core.source]} · ${core.root}` : "";
         fdCreateDiv(observation, { cls: "flowdesk-muted", text: `Work Case schema 1 · ${state.loading ? "刷新中 · 上次读取" : "读取于"} ${formatDisplayTime(state.loadedAt)} · ${state.casePath}${coreDetails}` });
         if (!compact && (state.error || state.staleReason)) {
             fdCreateDiv(container, {
@@ -271,8 +282,20 @@ export class WorkCaseDashboardRenderer {
             fdCreateSpan(row, { cls: "flowdesk-case-long-value", text: item.value });
         }
     }
+    private renderCurrentWarning(container: HTMLElement, state: WorkCaseRenderState): void {
+        const status = state.model?.current.formatStatus;
+        if (!status) return;
+        const message = {
+            nonstandard: "已兼容读取旧格式。下次更新时请保留字段后的冒号。",
+            partial: "部分进展未能识别，请核对案卷的 Current 原文。",
+            unparsed: "进展已有记录，但未能解析。请查看案卷的 Current 原文。",
+        }[status];
+        fdCreateDiv(container, { cls: "flowdesk-case-current-warning", text: message });
+    }
     private renderCurrent(container: HTMLElement, state: WorkCaseRenderState, presentation: WorkCasePresentation): void {
         const section = createSection(container, state.staleReason ? "上次观测进展" : "当前进展", "flowdesk-case-current");
+        this.renderCurrentWarning(section, state);
+        if (state.model?.current.formatStatus === "unparsed") return;
         const grid = fdCreateDiv(section, { cls: "flowdesk-case-short-grid" });
         for (const item of presentation.current) {
             const card = fdCreateDiv(grid, { cls: `flowdesk-case-current-card is-${item.key}` });
@@ -323,24 +346,41 @@ export class WorkCaseDashboardRenderer {
             });
             return;
         }
-        if (presentation.tasks.primary.length) {
-            const list = fdCreateDiv(section, { cls: "flowdesk-case-task-list" });
-            for (const task of presentation.tasks.primary)
-                this.renderTask(list, task);
-        }
-        if (history.length) {
-            const details = fdCreateEl(section, "details", {
-                cls: "flowdesk-case-task-history",
-                attr: compact ? { "data-disclosure-key": "case-task-history" } : undefined,
-            });
-            const label = !compact || history.some(task => task.archived) ? "已结束 / 已归档" : "已结束的任务";
-            const summary = fdCreateEl(details, "summary", { text: compact ? label : `${label} · ${history.length}` });
-            if (tasks === "current") fdCreateSpan(summary, { cls: "flowdesk-case-section-count", text: `${history.length} 项` });
-            const list = fdCreateDiv(details, { cls: "flowdesk-case-task-list" });
-            for (const task of history)
-                this.renderTask(list, task);
-        }
+        const roots = caseTaskBranches([...primary, ...history]);
+        this.renderTaskGroups(section, roots, tasks);
         if (!compact) this.renderTaskCounts(section, presentation);
+    }
+    private renderTaskGroups(section: HTMLElement, roots: CaseTaskBranch[], tasks?: TaskObservation): void {
+        const compact = this.dependencies.fullSections === true;
+        const groups = [{ container: section, branches: roots, parent: "", folded: false }];
+        while (groups.length) {
+            const { container, branches, parent, folded } = groups.pop()!;
+            const current = branches.filter(branch => folded || !branch.historical);
+            const history = folded ? [] : branches.filter(branch => branch.historical);
+            const renderList = (target: HTMLElement, rows: CaseTaskBranch[], inHistory: boolean) => {
+                const list = fdCreateDiv(target, { cls: "flowdesk-case-task-list" });
+                for (const { task, children } of rows) {
+                    this.renderTask(list, task);
+                    if (!children.length) continue;
+                    const group = fdCreateDiv(list, {
+                        cls: "flowdesk-case-task-children",
+                        attr: { role: "group", "aria-label": task.title + " 的子任务" },
+                    });
+                    groups.push({ container: group, branches: children, parent: task.id, folded: inHistory });
+                }
+            };
+            if (current.length) renderList(container, current, folded);
+            if (!history.length) continue;
+            const size = history.reduce((sum, branch) => sum + branch.size, 0);
+            const details = fdCreateEl(container, "details", {
+                cls: "flowdesk-case-task-history",
+                attr: { "data-disclosure-key": parent ? "case-task-history:" + parent : "case-task-history" },
+            });
+            const label = !compact || history.some(branch => branch.task.archived) ? "已结束 / 已归档" : "已结束的任务";
+            const summary = fdCreateEl(details, "summary", { text: compact ? label : `${label} · ${size}` });
+            if (tasks === "current") fdCreateSpan(summary, { cls: "flowdesk-case-section-count", text: `${size} 项` });
+            renderList(details, history, true);
+        }
     }
     private renderTaskCounts(section: HTMLElement, presentation: WorkCasePresentation, tasks?: TaskObservation): void {
         const compact = this.dependencies.fullSections === true;
@@ -402,10 +442,9 @@ export class WorkCaseDashboardRenderer {
         }
         fdCreateSpan(title, { cls: "flowdesk-case-task-title-text", text: task.title });
         if (!compact) {
-            fdCreateDiv(content, {
-                cls: "flowdesk-case-task-meta",
-                text: `${task.associationSource}${task.archived ? " · archived" : ""}`,
-            });
+            row.setAttribute("title", task.associationSource === "legacy" ? "案卷中的旧任务引用" : "通过 Case 标签关联");
+            const notes = [task.associationSource === "legacy" && "旧引用", task.archived && "已归档"].filter(Boolean);
+            if (notes.length) fdCreateDiv(content, { cls: "flowdesk-case-task-meta", text: notes.join(" · ") });
         }
         const status = formatEntityStatus("task", task.status, compact ? task.statusIsCompleted : undefined).label;
         const compactStatus = task.tone === "archived" ? "已归档" : task.tone === "blocked" ? "已阻塞" : status;

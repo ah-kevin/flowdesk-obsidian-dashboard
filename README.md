@@ -60,7 +60,7 @@ Directory 作为发布路径。
 
 ## 2.0.3 更新
 
-- Core 来源可选择“跟随已安装 Core”或固定路径。新配置默认跟随 Claude 安装登记，登记不可用时检查有效 Codex 缓存；已有固定配置保留。界面显示生成当前观测所用的版本和来源，路径无效时提供设置入口。
+- Core 来源可选择“跟随已安装 Core”或固定路径。自动模式的版本选择见下方运行依赖，已有固定配置保留。界面显示生成当前观测所用的版本和来源，路径无效时提供设置入口。
 - Task 使用一张概览卡，任务说明连贯、验收标准合成只读清单；执行、验证、交付各一个结果入口，历史正文合成默认收起的过程记录，完整原文及顺序保留。
 - Case 优先显示当前进展、进行中的任务、精选入口与最近三条进展；主按钮复制短继续工作卡，完整恢复数据保留。
 - Task/Case 统一窄栏样式与时间格式，同一资源刷新保持折叠、滚动和焦点；资料页支持返回原 Task/Case。
@@ -90,7 +90,8 @@ Directory 作为发布路径。
   两条路径都对 source identity fail-closed。
 - Dashboard 是只读视图；只执行 snapshot 命令，不修改 TaskNotes、Work Case 或
   FlowDesk runtime 状态。
-- 首次使用时，“Core 来源”默认跟随已安装 Core，优先读取 `~/.claude/plugins/installed_plugins.json` 中的适用安装登记，无法使用时检查 `~/.codex/plugins/cache/flowdesk-marketplace/flow-desk/` 中完整的稳定版本。缓存来源不证明其他宿主已经加载该版本。
+- “跟随已安装 Core”只选择稳定的 2.x 版本。优先保留当前工程的 Claude 专属安装。其余情况比较 `~/.claude/plugins/installed_plugins.json` 中的用户级安装和 `~/.codex/plugins/cache/flowdesk-marketplace/flow-desk/` 中通过检查的默认缓存，选择较新版本，同版优先 Claude。不会遍历其他账号。工程专属登记失效或适用安装有歧义时，请检查设置并指定固定路径。
+- Task 和 Case 每次刷新时重新选取读取工具。设置与详情标明版本、来源和路径。“Codex 缓存候选”仅表示这个 Dashboard 选用的文件，无法据此判断运行中的 Codex 或 Claude 加载了哪个版本。
 - 已配置的固定路径不会自动切换；需要自动跟随后，在设置中选择“跟随已安装 Core”。固定模式继续使用指定目录。
 - `workingDirectory` 是任务 snapshot 的工程目录；已有设置保留，留空时使用所选 Core 路径。Case snapshot 的工作目录仍为 vault，工程位置以 Case 中的准确 cwd 为准。
 
@@ -282,7 +283,9 @@ ln -s "$(pwd)" \
 Dashboard 已打开时，切换到 frontmatter `type: work-case` 或 legacy `type: session`
 文件会自动进入 Case 恢复驾驶舱；明确打开的 archived Case 仍完整显示并标记“已归档”。
 其他 Markdown 文件继续显示非 FlowDesk 提示。Case 内容由独立 producer 解析，Dashboard
-不从散文猜测任务或 Current 字段。
+不从散文猜测任务或 Current 字段。新版 Core 可兼容旧的粗体标签加全角空格，并在阅读区提示格式异常。旧 Core 返回正文但未识别字段时，也会提示核对案卷原文。查看不会改写案卷。
+
+Case 任务区使用同一案卷内明确的直接父任务链接分组。没有关系数据、缺父或成环时保留可读的独立行。已结束的子项可在父项下展开，仍有在办子项的父项保持可见。进度统计继续按任务卡计算，不从分组推断整体交付。
 
 文档中心的图集卡片、子页标签，以及 Markdown 阅读视图中指向库内 `Attachments/archify/`
 展示版 HTML 的普通单击，都会在 Obsidian 弹窗中预览。页面在独立沙箱中运行，可以使用

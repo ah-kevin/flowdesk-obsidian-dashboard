@@ -3867,3 +3867,31 @@ body .flowdesk-dashboard-settings .setting-item-control input:not([type="checkbo
   .fd-panel .flowdesk-memory-toolbar .policy-picker { flex-basis: 74px; }
   .fd-panel .flowdesk-memory-toolbar :is(.policy-trigger,select[aria-label]) { width: 74px; padding-inline: 9px; font-size: 12.5px; }
 }
+
+.flowdesk-case-dashboard .flowdesk-case-current-warning {
+  color: var(--text-muted, var(--fd-muted));
+  border-inline-start: 3px solid var(--text-warning, #b87919);
+  padding-inline-start: 9px;
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.flowdesk-case-dashboard .flowdesk-case-task-children {
+  min-width: 0;
+  margin-inline-start: 7px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--background-modifier-border, var(--fd-line));
+}
+
+.flowdesk-case-dashboard .flowdesk-case-task-children .flowdesk-case-task-list {
+  margin-top: 0;
+}
+
+/* Bound indentation even when a long task chain is opened in the sidebar. */
+.flowdesk-case-task-children .flowdesk-case-task-children .flowdesk-case-task-children {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}

@@ -216,3 +216,53 @@ function taskPresentation(item: WorkCaseTaskItem): WorkCaseTaskPresentation {
 function isClosedCaseStatus(status: string): boolean {
   return ["done", "complete", "completed", "closed"].includes(status.toLowerCase());
 }
+
+export interface CaseTaskBranch {
+  task: WorkCaseTaskPresentation;
+  children: CaseTaskBranch[];
+  historical: boolean;
+  size: number;
+}
+
+/** Only a unique, explicit in-case parent can group rows. Preserve sibling order. */
+export function caseTaskBranches(tasks: WorkCaseTaskPresentation[]): CaseTaskBranch[] {
+  const byId = new Map<string, CaseTaskBranch | null>();
+  const nodes: CaseTaskBranch[] = tasks.map(task => ({
+    task, children: [], historical: task.archived || task.statusIsCompleted === true, size: 1,
+  }));
+  for (const node of nodes) {
+    const id = node.task.id;
+    byId.set(id, byId.has(id) ? null : node);
+  }
+  const parents = new Map<CaseTaskBranch, CaseTaskBranch>();
+  const remaining = new Map<CaseTaskBranch, number>();
+  for (const node of nodes) {
+    const { id, parentId } = node.task;
+    const parent = parentId && byId.get(parentId);
+    if (parent && byId.get(id) && parent !== node) {
+      parents.set(node, parent);
+      remaining.set(parent, (remaining.get(parent) ?? 0) + 1);
+    }
+  }
+
+  // Visit leaves first. A finished parent with active descendants stays visible.
+  // Any unvisited nodes form cycles, so drop their parent edges only.
+  const leaves = nodes.filter(node => !remaining.has(node));
+  while (leaves.length) {
+    const node = leaves.pop()!;
+    const parent = parents.get(node);
+    if (!parent) continue;
+    parent.size += node.size;
+    if (!node.historical) parent.historical = false;
+    const count = remaining.get(parent)! - 1;
+    remaining.set(parent, count);
+    if (!count) leaves.push(parent);
+  }
+  const roots: CaseTaskBranch[] = [];
+  for (const node of nodes) {
+    const parent = parents.get(node);
+    if (parent && !remaining.get(node)) parent.children.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}

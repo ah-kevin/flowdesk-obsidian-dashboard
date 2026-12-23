@@ -94,7 +94,7 @@ import {
   type WorkCaseSnapshotInvocation,
 } from "./work-case-invocation";
 import type { WorkCaseSourceRange } from "./work-case-model";
-import { WorkCaseDashboardRenderer } from "./work-case-renderer";
+import { CORE_SOURCE_LABEL, WorkCaseDashboardRenderer } from "./work-case-renderer";
 import { createWorkCaseViewModel } from "./work-case-model";
 import { locateTaskSource, resolveRelatedTarget, chooseTaskCase, type RelatedContext } from "./source-navigation";
 import { RepositoryMarkdownOpener, type RepositoryOpenDependencies, type RepositoryOpenResult } from "./repository-open";
@@ -1154,7 +1154,7 @@ class FlowDeskDashboardView extends ItemView {
       text: trust.contractLabel,
     });
     strip.createDiv({cls:"flowdesk-muted",text:trust.tooltip});
-    if(core)strip.createDiv({cls:"flowdesk-muted",text:`${core.source} · ${core.root}${core.notices.length?"\n"+core.notices.join("\n"):""}`});
+    if(core)strip.createDiv({cls:"flowdesk-muted",text:`${CORE_SOURCE_LABEL[core.source]} · ${core.root}${core.notices.length?"\n"+core.notices.join("\n"):""}`});
   }
 
   private renderPrimaryDiagnostic(
@@ -1759,7 +1759,7 @@ class FlowDeskDashboardSettingTab extends PluginSettingTab {
   display() {
     this.hide();
     const {containerEl}=this;containerEl.empty();containerEl.addClass("flowdesk-dashboard-settings");containerEl.createEl("h2",{text:"FlowDesk Dashboard"});
-    new Setting(containerEl).setName("Core 来源").setDesc("跟随模式优先使用 Claude 安装登记，缺失时检查 Codex 缓存；固定模式使用指定路径。").addDropdown(dropdown=>dropdown
+    new Setting(containerEl).setName("Core 来源").setDesc("跟随模式保留当前工程的 Claude 专属登记，其余情况优先选择较新的兼容稳定版。固定模式使用指定路径。").addDropdown(dropdown=>dropdown
       .addOption("installed","跟随已安装 Core").addOption("fixed","固定路径")
       .setValue(this.plugin.settings.coreMode??(this.plugin.settings.flowdeskRoot?"fixed":"installed"))
       .onChange(async value=>{this.plugin.settings.coreMode=value as CoreMode;await this.plugin.saveSettings();this.display();}));
@@ -1770,7 +1770,7 @@ class FlowDeskDashboardSettingTab extends PluginSettingTab {
       try {
         const core=this.plugin.inspectCore();heading.createSpan({cls:"flowdesk-core-version",text:`Core ${core.version}`});
         const recheck=heading.createEl("button",{cls:"flowdesk-core-recheck",text:"重新检查"});recheck.addEventListener("click",inspect);
-        const source=status.createDiv({cls:"flowdesk-core-row"});source.createSpan({cls:"flowdesk-core-label",text:"来源"});source.createSpan({text:({fixed:"固定路径","claude-installed":"Claude 安装登记","codex-cache":"Codex 缓存"})[core.source]});
+        const source=status.createDiv({cls:"flowdesk-core-row"});source.createSpan({cls:"flowdesk-core-label",text:"来源"});source.createSpan({text:CORE_SOURCE_LABEL[core.source]});
         const location=status.createDiv({cls:"flowdesk-core-row"});location.createSpan({cls:"flowdesk-core-label",text:"路径"});location.createSpan({cls:"flowdesk-core-path",text:core.root});
         for(const note of core.notices)status.createDiv({cls:"flowdesk-core-note",text:note});
       }catch(error){heading.createSpan({cls:"flowdesk-core-version",text:"Core 未确认"});status.createDiv({cls:"flowdesk-error",text:error instanceof Error?error.message:String(error)});const recheck=heading.createEl("button",{cls:"flowdesk-core-recheck",text:"重新检查"});recheck.addEventListener("click",inspect);}

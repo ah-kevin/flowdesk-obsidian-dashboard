@@ -730,3 +730,76 @@ test("a stale, incomplete Case never presents its per-status counts as reliable 
   assert.equal(root.findByClass("read-track").length, 0);
   assert.ok(root.textContent.includes("无法确认状态统计"));
 });
+
+function caseRow(id: string, parent_id?: string, done = false) {
+  return { id, title: id, parent_id, status: done ? "done" : "open", status_is_completed: done,
+    archived: false, is_blocked: false, association_source: "canonical" };
+}
+
+test("Both Case surfaces keep active descendants visible and fold completed subtrees under their parent", async () => {
+  const snapshot = structuredClone(canonical);
+  snapshot.tasks.items = [
+    caseRow("child", "done-parent"), caseRow("old", "child", true), caseRow("older", "old", true),
+    caseRow("done-parent", undefined, true), caseRow("other", undefined, true),
+  ];
+  Object.assign(snapshot.tasks.counts, { total: 5, completed: 4, active: 1 });
+  snapshot.current.format_status = "partial";
+  snapshot.current.raw.text = "private raw content";
+  const model = createWorkCaseViewModel(snapshot, snapshot.source.path);
+  for (const fullSections of [false, true]) {
+    const root = new TestElement();
+    const opened: string[] = [];
+    new WorkCaseDashboardRenderer({
+      fullSections, refresh() {}, openTask(id) { opened.push(id); }, openCaseSource() {}, openRelated() {},
+    }).render(root as unknown as HTMLElement, {
+      casePath: model.source.path, model, loadedAt: "12:00", staleReason: "", error: "", loading: false,
+    });
+    assert.match(root.findByClass("flowdesk-case-current-warning")[0].textContent, /部分/);
+    assert.doesNotMatch(root.textContent, /private raw content/);
+    assert.match(root.textContent, /当前进展需核对/);
+    assert.doesNotMatch(root.textContent, /来源读取完整/);
+    const rows = root.findByClass("flowdesk-case-task-row");
+    assert.deepEqual(rows.map(row => row.findByClass("flowdesk-case-task-title-text")[0].text),
+      ["done-parent", "child", "old", "older", "other"]);
+    assert.equal(rows[1].closest("details"), null);
+    const [nested, top] = root.findByClass("flowdesk-case-task-history");
+    assert.equal(nested.open, false);
+    assert.equal(nested.attrs["data-disclosure-key"], "case-task-history:child");
+    assert.equal(nested.findByClass("flowdesk-case-task-row").length, 2);
+    assert.equal(top.findByClass("flowdesk-case-task-row").length, 1);
+    nested.open = true;
+    await rows[3].click();
+    assert.deepEqual(opened, ["older"]);
+  }
+});
+
+test("Cycles, ambiguous references and legacy roles never drop or invent task rows", () => {
+  const snapshot = structuredClone(canonical);
+  snapshot.tasks.items = [
+    caseRow("a", "b"), caseRow("b", "a"), caseRow("self", "self"), caseRow("orphan", "missing"),
+    caseRow("dup"), caseRow("dup"), caseRow("ambiguous", "dup"),
+    { ...caseRow("role"), relation_roles: ["child"] }, caseRow("real-child", "a"),
+  ];
+  const root = renderCaseReading(createWorkCaseViewModel(snapshot, snapshot.source.path));
+  assert.equal(root.findByClass("flowdesk-case-task-row").length, 9);
+  const groups = root.findByClass("flowdesk-case-task-children");
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].findByClass("flowdesk-case-task-title-text")[0].text, "real-child");
+});
+
+test("Current warning handles legacy empty templates, hidden raw text and stale compatible fields", () => {
+  const snapshot = structuredClone(canonical);
+  Object.assign(snapshot.current, { progress_summary: null, blockers: null, next: null, pending: null });
+  snapshot.current.raw.text = "> [!info] Last Status\n> **做到哪了**:\n> **下一步**: 无\n> **当前风险/阻塞**：none\n> **未提交/待处理**: 未记录";
+  const read = () => createWorkCaseViewModel(snapshot, snapshot.source.path);
+  assert.equal(read().current.formatStatus, undefined);
+  snapshot.current.raw.text = "private raw content";
+  const legacy = renderCaseReading(read());
+  assert.match(legacy.findByClass("flowdesk-case-current-warning")[0].textContent, /未能解析/);
+  assert.doesNotMatch(legacy.textContent, /private raw content/);
+  snapshot.current.format_status = "nonstandard";
+  snapshot.current.next = "旧步骤";
+  const stale = renderCaseReading(read(), "已过期");
+  assert.match(stale.findByClass("flowdesk-case-current-warning")[0].textContent, /兼容读取/);
+  assert.equal(stale.findByClass("flowdesk-case-next")[0].open, false);
+});

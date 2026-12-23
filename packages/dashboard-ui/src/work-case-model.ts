@@ -23,6 +23,7 @@ export interface WorkCaseTaskItem {
   archived: boolean;
   isBlocked: boolean;
   associationSource: "canonical" | "legacy";
+  parentId?: string;
   relationRoles: Array<"parent" | "child">;
 }
 
@@ -58,6 +59,7 @@ export interface WorkCaseViewModel {
     next: string | null;
     blockers: string | null;
     pending: string | null;
+    formatStatus?: "nonstandard" | "unparsed" | "partial";
     raw: WorkCaseSectionBlock | null;
   };
   tasks: {
@@ -285,9 +287,26 @@ export function createWorkCaseViewModel(
       };
     }),
   };
+  const status = current.format_status;
+  if (status === "nonstandard" || status === "unparsed" || status === "partial") {
+    model.current.formatStatus = status;
+  } else if (status === undefined && hasUnparsedCurrent(model.current)) {
+    model.current.formatStatus = "unparsed";
+  }
   try { model.resumeBundle = validateResumeBundle(root.resume_bundle, sourcePath, model.tasks.items); }
   catch (error) { invalid(error instanceof Error ? error.message : "resume_bundle 无效"); }
   return model;
+}
+
+// Older producers only supplied the raw block and the four parsed values.
+function hasUnparsedCurrent(current: WorkCaseViewModel["current"]): boolean {
+  const { raw, progressSummary, next, blockers, pending } = current;
+  if (!raw || [progressSummary, next, blockers, pending].some(value => value?.trim())) return false;
+  return raw.text.replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).some(line => {
+    const value = line.replace(/^\s*>?\s*(?:[-*+]\s+)?/, "").replace(/\*\*/g, "")
+      .replace(/^(?:做到哪了|下一步|当前风险\/阻塞|未提交\/待处理)\s*[:：]\s*/, "").trim();
+    return value && value !== "[!info] Last Status" && !/^(?:无|暂无|none|n\/a|not applicable|未记录|[-—])$/i.test(value);
+  });
 }
 
 function taskItem(value: unknown, at: string): WorkCaseTaskItem {
@@ -308,6 +327,7 @@ function taskItem(value: unknown, at: string): WorkCaseTaskItem {
     archived: boolean(item.archived, `${at}.archived`),
     isBlocked: boolean(item.is_blocked, `${at}.is_blocked`),
     associationSource,
+    ...(typeof item.parent_id === "string" && item.parent_id.trim() ? { parentId: item.parent_id } : {}),
     relationRoles: relationRoles(item.relation_roles, `${at}.relation_roles`),
   };
 }

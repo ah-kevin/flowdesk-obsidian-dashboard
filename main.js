@@ -2169,6 +2169,48 @@ function taskPresentation(item) {
 function isClosedCaseStatus(status) {
   return ["done", "complete", "completed", "closed"].includes(status.toLowerCase());
 }
+function caseTaskBranches(tasks) {
+  var _a;
+  const byId = /* @__PURE__ */ new Map();
+  const nodes = tasks.map((task) => ({
+    task,
+    children: [],
+    historical: task.archived || task.statusIsCompleted === true,
+    size: 1
+  }));
+  for (const node of nodes) {
+    const id = node.task.id;
+    byId.set(id, byId.has(id) ? null : node);
+  }
+  const parents = /* @__PURE__ */ new Map();
+  const remaining = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    const { id, parentId } = node.task;
+    const parent = parentId && byId.get(parentId);
+    if (parent && byId.get(id) && parent !== node) {
+      parents.set(node, parent);
+      remaining.set(parent, ((_a = remaining.get(parent)) != null ? _a : 0) + 1);
+    }
+  }
+  const leaves = nodes.filter((node) => !remaining.has(node));
+  while (leaves.length) {
+    const node = leaves.pop();
+    const parent = parents.get(node);
+    if (!parent) continue;
+    parent.size += node.size;
+    if (!node.historical) parent.historical = false;
+    const count = remaining.get(parent) - 1;
+    remaining.set(parent, count);
+    if (!count) leaves.push(parent);
+  }
+  const roots = [];
+  for (const node of nodes) {
+    const parent = parents.get(node);
+    if (parent && !remaining.get(node)) parent.children.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}
 
 // packages/dashboard-ui/src/panel-elements.ts
 function isShortPanelText(items, maxChars, maxLines = 3) {
@@ -3230,12 +3272,26 @@ function createWorkCaseViewModel(snapshot, expectedPath) {
       };
     })
   };
+  const status = current.format_status;
+  if (status === "nonstandard" || status === "unparsed" || status === "partial") {
+    model.current.formatStatus = status;
+  } else if (status === void 0 && hasUnparsedCurrent(model.current)) {
+    model.current.formatStatus = "unparsed";
+  }
   try {
     model.resumeBundle = validateResumeBundle(root.resume_bundle, sourcePath, model.tasks.items);
   } catch (error) {
     invalid(error instanceof Error ? error.message : "resume_bundle \u65E0\u6548");
   }
   return model;
+}
+function hasUnparsedCurrent(current) {
+  const { raw, progressSummary, next, blockers, pending } = current;
+  if (!raw || [progressSummary, next, blockers, pending].some((value) => value == null ? void 0 : value.trim())) return false;
+  return raw.text.replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).some((line) => {
+    const value = line.replace(/^\s*>?\s*(?:[-*+]\s+)?/, "").replace(/\*\*/g, "").replace(/^(?:做到哪了|下一步|当前风险\/阻塞|未提交\/待处理)\s*[:：]\s*/, "").trim();
+    return value && value !== "[!info] Last Status" && !/^(?:无|暂无|none|n\/a|not applicable|未记录|[-—])$/i.test(value);
+  });
 }
 function taskItem(value, at) {
   const item = record(value, at);
@@ -3255,6 +3311,7 @@ function taskItem(value, at) {
     archived: boolean(item.archived, `${at}.archived`),
     isBlocked: boolean(item.is_blocked, `${at}.is_blocked`),
     associationSource,
+    ...typeof item.parent_id === "string" && item.parent_id.trim() ? { parentId: item.parent_id } : {},
     relationRoles: relationRoles(item.relation_roles, `${at}.relation_roles`)
   };
 }
@@ -3738,6 +3795,11 @@ var CaseReferenceList = class {
 };
 
 // packages/dashboard-ui/src/work-case-renderer.ts
+var CORE_SOURCE_LABEL = {
+  fixed: "\u56FA\u5B9A\u8DEF\u5F84",
+  "claude-installed": "Claude \u5B89\u88C5\u767B\u8BB0",
+  "codex-cache": "Codex \u7F13\u5B58\u5019\u9009"
+};
 function hasCompleteTaskCounts(model) {
   const { coverage, observationHealth, counts: { total, completed }, items } = model.tasks;
   return observationHealth === "healthy" && coverage.complete && total === items.length && completed !== null && Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
@@ -3841,6 +3903,7 @@ var WorkCaseDashboardRenderer = class {
       ["pending", "story-ask", "\u5F85\u786E\u8BA4", "ask", "\u4E0A\u6B21\u8BB0\u5F55\u7684\u5F85\u5904\u7406\u4E8B\u9879"]
     ];
     const current = fdCreateDiv(container, "flowdesk-case-current reading-current");
+    this.renderCurrentWarning(current, state);
     if (tasks !== "current") {
       fdCreateDiv(current, { cls: "flowdesk-case-stale-warning", text: state.staleReason || state.error || "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u4EC5\u663E\u793A\u5DF2\u8BFB\u53D6\u7684\u4EFB\u52A1\u3002" });
     }
@@ -3874,6 +3937,7 @@ var WorkCaseDashboardRenderer = class {
     if (!current.children.length) current.hidden = true;
   }
   renderObservation(container, state, presentation, tasks) {
+    var _a;
     const compact = this.dependencies.fullSections === true;
     const health = tasks && tasks !== "current" && presentation.tasks.health === "healthy" ? "degraded" : presentation.tasks.health;
     const observation = fdCreateEl(container, "details", {
@@ -3881,10 +3945,14 @@ var WorkCaseDashboardRenderer = class {
       attr: { title: state.casePath, "data-disclosure-key": "case-source" }
     });
     const core = state.coreInfo;
-    const observationLabel = state.staleReason || compact && state.error ? "\u65E7\u6570\u636E" : health === "healthy" ? compact ? "\u8BFB\u53D6\u4FE1\u606F" : "\u6765\u6E90\u8BFB\u53D6\u5B8C\u6574" : "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574";
+    const format2 = (_a = state.model) == null ? void 0 : _a.current.formatStatus;
+    let observationLabel = compact ? "\u8BFB\u53D6\u4FE1\u606F" : "\u6765\u6E90\u8BFB\u53D6\u5B8C\u6574";
+    if (state.staleReason || compact && state.error) observationLabel = "\u65E7\u6570\u636E";
+    else if (health !== "healthy") observationLabel = "\u5173\u8054\u8BFB\u53D6\u4E0D\u5B8C\u6574";
+    else if (format2 === "partial" || format2 === "unparsed") observationLabel = "\u5F53\u524D\u8FDB\u5C55\u9700\u6838\u5BF9";
     fdCreateEl(observation, "summary", { text: `${observationLabel}${core && !compact ? ` \xB7 Core ${core.version}` : ""}` });
     const coreDetails = core ? `
-${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` : "";
+${compact ? `Core ${core.version} \xB7 ` : ""}${CORE_SOURCE_LABEL[core.source]} \xB7 ${core.root}` : "";
     fdCreateDiv(observation, { cls: "flowdesk-muted", text: `Work Case schema 1 \xB7 ${state.loading ? "\u5237\u65B0\u4E2D \xB7 \u4E0A\u6B21\u8BFB\u53D6" : "\u8BFB\u53D6\u4E8E"} ${formatDisplayTime(state.loadedAt)} \xB7 ${state.casePath}${coreDetails}` });
     if (!compact && (state.error || state.staleReason)) {
       fdCreateDiv(container, {
@@ -3993,8 +4061,22 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
       fdCreateSpan(row, { cls: "flowdesk-case-long-value", text: item.value });
     }
   }
+  renderCurrentWarning(container, state) {
+    var _a;
+    const status = (_a = state.model) == null ? void 0 : _a.current.formatStatus;
+    if (!status) return;
+    const message = {
+      nonstandard: "\u5DF2\u517C\u5BB9\u8BFB\u53D6\u65E7\u683C\u5F0F\u3002\u4E0B\u6B21\u66F4\u65B0\u65F6\u8BF7\u4FDD\u7559\u5B57\u6BB5\u540E\u7684\u5192\u53F7\u3002",
+      partial: "\u90E8\u5206\u8FDB\u5C55\u672A\u80FD\u8BC6\u522B\uFF0C\u8BF7\u6838\u5BF9\u6848\u5377\u7684 Current \u539F\u6587\u3002",
+      unparsed: "\u8FDB\u5C55\u5DF2\u6709\u8BB0\u5F55\uFF0C\u4F46\u672A\u80FD\u89E3\u6790\u3002\u8BF7\u67E5\u770B\u6848\u5377\u7684 Current \u539F\u6587\u3002"
+    }[status];
+    fdCreateDiv(container, { cls: "flowdesk-case-current-warning", text: message });
+  }
   renderCurrent(container, state, presentation) {
+    var _a;
     const section2 = createSection(container, state.staleReason ? "\u4E0A\u6B21\u89C2\u6D4B\u8FDB\u5C55" : "\u5F53\u524D\u8FDB\u5C55", "flowdesk-case-current");
+    this.renderCurrentWarning(section2, state);
+    if (((_a = state.model) == null ? void 0 : _a.current.formatStatus) === "unparsed") return;
     const grid = fdCreateDiv(section2, { cls: "flowdesk-case-short-grid" });
     for (const item of presentation.current) {
       const card = fdCreateDiv(grid, { cls: `flowdesk-case-current-card is-${item.key}` });
@@ -4043,24 +4125,41 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
       });
       return;
     }
-    if (presentation.tasks.primary.length) {
-      const list2 = fdCreateDiv(section2, { cls: "flowdesk-case-task-list" });
-      for (const task of presentation.tasks.primary)
-        this.renderTask(list2, task);
-    }
-    if (history.length) {
-      const details = fdCreateEl(section2, "details", {
-        cls: "flowdesk-case-task-history",
-        attr: compact ? { "data-disclosure-key": "case-task-history" } : void 0
-      });
-      const label = !compact || history.some((task) => task.archived) ? "\u5DF2\u7ED3\u675F / \u5DF2\u5F52\u6863" : "\u5DF2\u7ED3\u675F\u7684\u4EFB\u52A1";
-      const summary = fdCreateEl(details, "summary", { text: compact ? label : `${label} \xB7 ${history.length}` });
-      if (tasks === "current") fdCreateSpan(summary, { cls: "flowdesk-case-section-count", text: `${history.length} \u9879` });
-      const list2 = fdCreateDiv(details, { cls: "flowdesk-case-task-list" });
-      for (const task of history)
-        this.renderTask(list2, task);
-    }
+    const roots = caseTaskBranches([...primary, ...history]);
+    this.renderTaskGroups(section2, roots, tasks);
     if (!compact) this.renderTaskCounts(section2, presentation);
+  }
+  renderTaskGroups(section2, roots, tasks) {
+    const compact = this.dependencies.fullSections === true;
+    const groups = [{ container: section2, branches: roots, parent: "", folded: false }];
+    while (groups.length) {
+      const { container, branches, parent, folded } = groups.pop();
+      const current = branches.filter((branch) => folded || !branch.historical);
+      const history = folded ? [] : branches.filter((branch) => branch.historical);
+      const renderList = (target, rows, inHistory) => {
+        const list2 = fdCreateDiv(target, { cls: "flowdesk-case-task-list" });
+        for (const { task, children } of rows) {
+          this.renderTask(list2, task);
+          if (!children.length) continue;
+          const group = fdCreateDiv(list2, {
+            cls: "flowdesk-case-task-children",
+            attr: { role: "group", "aria-label": task.title + " \u7684\u5B50\u4EFB\u52A1" }
+          });
+          groups.push({ container: group, branches: children, parent: task.id, folded: inHistory });
+        }
+      };
+      if (current.length) renderList(container, current, folded);
+      if (!history.length) continue;
+      const size = history.reduce((sum, branch) => sum + branch.size, 0);
+      const details = fdCreateEl(container, "details", {
+        cls: "flowdesk-case-task-history",
+        attr: { "data-disclosure-key": parent ? "case-task-history:" + parent : "case-task-history" }
+      });
+      const label = !compact || history.some((branch) => branch.task.archived) ? "\u5DF2\u7ED3\u675F / \u5DF2\u5F52\u6863" : "\u5DF2\u7ED3\u675F\u7684\u4EFB\u52A1";
+      const summary = fdCreateEl(details, "summary", { text: compact ? label : `${label} \xB7 ${size}` });
+      if (tasks === "current") fdCreateSpan(summary, { cls: "flowdesk-case-section-count", text: `${size} \u9879` });
+      renderList(details, history, true);
+    }
   }
   renderTaskCounts(section2, presentation, tasks) {
     const compact = this.dependencies.fullSections === true;
@@ -4119,10 +4218,9 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${core.source} \xB7 ${core.root}` 
     }
     fdCreateSpan(title, { cls: "flowdesk-case-task-title-text", text: task.title });
     if (!compact) {
-      fdCreateDiv(content, {
-        cls: "flowdesk-case-task-meta",
-        text: `${task.associationSource}${task.archived ? " \xB7 archived" : ""}`
-      });
+      row.setAttribute("title", task.associationSource === "legacy" ? "\u6848\u5377\u4E2D\u7684\u65E7\u4EFB\u52A1\u5F15\u7528" : "\u901A\u8FC7 Case \u6807\u7B7E\u5173\u8054");
+      const notes = [task.associationSource === "legacy" && "\u65E7\u5F15\u7528", task.archived && "\u5DF2\u5F52\u6863"].filter(Boolean);
+      if (notes.length) fdCreateDiv(content, { cls: "flowdesk-case-task-meta", text: notes.join(" \xB7 ") });
     }
     const status = formatEntityStatus("task", task.status, compact ? task.statusIsCompleted : void 0).label;
     const compactStatus = task.tone === "archived" ? "\u5DF2\u5F52\u6863" : task.tone === "blocked" ? "\u5DF2\u963B\u585E" : status;
@@ -4725,72 +4823,166 @@ function createCaseContent(casePath, details, readAt) {
 init_define_WORKBENCH_RUNTIME();
 var import_fs4 = require("fs");
 var path5 = __toESM(require("path"));
-var stableVersion = (value) => typeof value === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value);
-var json = (file) => JSON.parse((0, import_fs4.readFileSync)(file, "utf8"));
-function validate(root, installed) {
+var producerNames = ["flowdesk-execution-snapshot", "flowdesk-work-case-snapshot"];
+var producerImplementations = ["flowdesk_execution_snapshot.py", "flowdesk_work_case_snapshot.py"];
+var manifestPaths = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"];
+var compatibleMajor = "2";
+function compatibleVersion(value) {
+  return typeof value === "string" && value === value.trim() && value.startsWith(`${compatibleMajor}.`) && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value);
+}
+function compareVersions(left, right) {
+  const rightComponents = right.split(".");
+  for (const [index, digits] of left.split(".").entries()) {
+    const other = rightComponents[index];
+    if (digits.length !== other.length) return digits.length - other.length;
+    if (digits !== other) return digits < other ? -1 : 1;
+  }
+  return 0;
+}
+function readJson(file) {
+  return JSON.parse((0, import_fs4.readFileSync)(file, "utf8"));
+}
+function readManifest(file) {
+  const manifest = readJson(file);
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    throw Error("Core \u63D2\u4EF6\u6E05\u5355\u65E0\u6548");
+  }
+  return manifest;
+}
+function checkedPath(root, relative3) {
+  const file = path5.join(root, relative3);
+  if ((0, import_fs4.realpathSync)(file) !== file) throw Error("Core \u6765\u6E90\u5305\u542B\u91CD\u5B9A\u5411\u8DEF\u5F84");
+  return file;
+}
+function checkedFile(root, relative3, mode = import_fs4.constants.R_OK) {
+  const file = checkedPath(root, relative3);
+  const stats = (0, import_fs4.statSync)(file);
+  if (!stats.isFile() || stats.size === 0) throw Error("Core \u6587\u4EF6\u7F3A\u5931\u6216\u65E0\u6548");
+  (0, import_fs4.accessSync)(file, mode);
+  return file;
+}
+function validateFixed(root) {
   var _a;
   const canonical = (0, import_fs4.realpathSync)(root);
-  for (const name of ["flowdesk-execution-snapshot", "flowdesk-work-case-snapshot"]) (0, import_fs4.accessSync)(path5.join(canonical, "bin", name), import_fs4.constants.X_OK);
-  const manifests = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"].flatMap((file) => {
+  for (const name of producerNames) (0, import_fs4.accessSync)(path5.join(canonical, "bin", name), import_fs4.constants.X_OK);
+  const manifests = manifestPaths.flatMap((relative3) => {
     try {
-      return [json(path5.join(canonical, file))];
+      return [readManifest(path5.join(canonical, relative3))];
     } catch (e) {
       return [];
     }
   });
-  if (installed && (!manifests.length || manifests.some((m) => m.name !== "flow-desk" || !stableVersion(m.version)))) throw Error("Core \u540D\u79F0\u6216\u7248\u672C\u65E0\u6CD5\u786E\u8BA4");
-  if (new Set(manifests.map((m) => m.version)).size > 1) throw Error("Core \u7684\u7248\u672C\u58F0\u660E\u4E0D\u4E00\u81F4");
+  if (new Set(manifests.map((manifest) => manifest.version)).size > 1) throw Error("Core \u7684\u7248\u672C\u58F0\u660E\u4E0D\u4E00\u81F4");
   return { root: canonical, version: typeof ((_a = manifests[0]) == null ? void 0 : _a.version) === "string" ? manifests[0].version : "\u672A\u8BB0\u5F55" };
 }
-function resolveCore(options) {
+function validateCandidate(root, source) {
   var _a;
-  if (options.mode === "fixed") {
-    if (!options.fixedPath) throw Error("\u56FA\u5B9A Core \u8DEF\u5F84\u4E3A\u7A7A\uFF0C\u8BF7\u6253\u5F00\u8BBE\u7F6E\u586B\u5199\u8DEF\u5F84\u3002");
-    try {
-      return { ...validate(options.fixedPath, false), source: "fixed", notices: [] };
-    } catch (error) {
-      throw Error(`\u56FA\u5B9A Core \u8DEF\u5F84\u65E0\u6548\uFF1A${options.fixedPath}\uFF1B${error instanceof Error ? error.message : String(error)}\u3002\u8BF7\u6253\u5F00\u8BBE\u7F6E\u68C0\u67E5\u3002`);
+  const canonical = (0, import_fs4.realpathSync)(root);
+  for (const name of producerNames) checkedFile(canonical, path5.join("bin", name), import_fs4.constants.R_OK | import_fs4.constants.X_OK);
+  if (source === "codex-cache") {
+    for (const name of producerImplementations) checkedFile(canonical, path5.join("lib", name));
+  }
+  const manifests = manifestPaths.flatMap((relative3) => {
+    if (source === "claude-installed" && !(0, import_fs4.lstatSync)(path5.join(canonical, relative3), { throwIfNoEntry: false })) return [];
+    return [readManifest(checkedFile(canonical, relative3))];
+  });
+  const version = (_a = manifests[0]) == null ? void 0 : _a.version;
+  if (!compatibleVersion(version) || manifests.some((manifest) => manifest.name !== "flow-desk" || manifest.version !== version)) {
+    throw Error(`Core \u540D\u79F0\u6216\u7A33\u5B9A\u7248\u672C\u65E0\u6CD5\u786E\u8BA4\uFF08\u81EA\u52A8\u6A21\u5F0F\u652F\u6301 ${compatibleMajor}.x\uFF09`);
+  }
+  return { root: canonical, version };
+}
+function isRegistration(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function claudeRegistrations(home) {
+  const registry = readJson(checkedFile(home, ".claude/plugins/installed_plugins.json"));
+  if (registry && typeof registry === "object" && "plugins" in registry) {
+    const plugins = registry.plugins;
+    const key = "flow-desk@flowdesk-marketplace";
+    if (plugins && typeof plugins === "object" && key in plugins && Array.isArray(plugins[key])) {
+      return plugins[key].filter(isRegistration);
     }
   }
-  const notices2 = [];
-  try {
-    const registry = json(path5.join(options.home, ".claude/plugins/installed_plugins.json"));
-    const rows = (_a = registry == null ? void 0 : registry.plugins) == null ? void 0 : _a["flow-desk@flowdesk-marketplace"];
-    if (!Array.isArray(rows)) throw Error("\u6CA1\u6709 FlowDesk \u5B89\u88C5\u767B\u8BB0");
-    const applicable = rows.filter((r) => r && (r.scope === "user" || (r.scope === "project" || r.scope === "local") && typeof r.projectPath === "string" && options.workingDirectory && path5.resolve(r.projectPath) === path5.resolve(options.workingDirectory)));
-    const scoped = applicable.filter((r) => r.scope !== "user");
-    const candidates2 = (scoped.length ? scoped : applicable).map((r) => {
-      if (typeof r.installPath !== "string" || !path5.isAbsolute(r.installPath)) throw Error("\u5B89\u88C5\u767B\u8BB0\u8DEF\u5F84\u65E0\u6548");
-      const found = validate(r.installPath, true);
-      if (r.version && r.version !== found.version) throw Error("\u5B89\u88C5\u767B\u8BB0\u4E0E Core \u7248\u672C\u4E0D\u4E00\u81F4");
-      return found;
-    });
-    const unique = [...new Map(candidates2.map((r) => [r.root, r])).values()];
-    if (unique.length > 1) throw Error("\u5B58\u5728\u591A\u4E2A\u9002\u7528\u7684 Core \u5B89\u88C5\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u9009\u62E9\u56FA\u5B9A\u8DEF\u5F84\u3002");
-    if (unique.length === 1) return { ...unique[0], source: "claude-installed", notices: notices2 };
-    throw Error("\u6CA1\u6709\u9002\u7528\u7684 Core \u5B89\u88C5\u767B\u8BB0");
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith("\u5B58\u5728\u591A\u4E2A\u9002\u7528")) throw error;
-    notices2.push(`Claude \u5B89\u88C5\u767B\u8BB0\u4E0D\u53EF\u7528\uFF1A${error instanceof Error ? error.message : String(error)}`);
+  throw Error("\u6CA1\u6709 FlowDesk \u5B89\u88C5\u767B\u8BB0");
+}
+function readClaudeCandidate(rows) {
+  var _a;
+  const paths2 = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (typeof row.installPath !== "string" || !path5.isAbsolute(row.installPath)) throw Error("\u5B89\u88C5\u767B\u8BB0\u8DEF\u5F84\u65E0\u6548");
+    const root2 = (0, import_fs4.realpathSync)(row.installPath);
+    const previous = (_a = paths2.get(root2)) != null ? _a : [];
+    previous.push(row);
+    paths2.set(root2, previous);
   }
-  const cache = path5.join(options.home, ".codex/plugins/cache/flowdesk-marketplace/flow-desk");
-  const candidates = [];
+  if (paths2.size !== 1) throw Error("\u5B58\u5728\u591A\u4E2A\u9002\u7528\u7684 Core \u5B89\u88C5");
+  const [root, registrations] = [...paths2][0];
+  const candidate = validateCandidate(root, "claude-installed");
+  if (registrations.some((row) => row.version && row.version !== candidate.version)) {
+    throw Error("\u5B89\u88C5\u767B\u8BB0\u4E0E Core \u7248\u672C\u4E0D\u4E00\u81F4");
+  }
+  return candidate;
+}
+function findCodexCandidate(home, minimumVersion) {
   try {
-    for (const name of (0, import_fs4.readdirSync)(cache).filter(stableVersion)) {
+    const cache = checkedPath(home, ".codex/plugins/cache/flowdesk-marketplace/flow-desk");
+    const versions = (0, import_fs4.readdirSync)(cache, { withFileTypes: true }).filter((entry2) => entry2.isDirectory() && compatibleVersion(entry2.name)).map((entry2) => entry2.name).filter((version) => !minimumVersion || compareVersions(version, minimumVersion) > 0).sort((a, b) => compareVersions(b, a));
+    for (const version of versions) {
       try {
-        const found = validate(path5.join(cache, name), true);
-        if (found.version === name) candidates.push(found);
+        const found = validateCandidate(checkedPath(cache, version), "codex-cache");
+        if (found.version === version) return found;
       } catch (e) {
       }
     }
   } catch (e) {
   }
-  candidates.sort((a, b) => {
-    const aa = a.version.split(".").map(Number), bb = b.version.split(".").map(Number);
-    return bb[0] - aa[0] || bb[1] - aa[1] || bb[2] - aa[2];
-  });
-  if (candidates.length) return { ...candidates[0], source: "codex-cache", notices: [...notices2, "\u4F7F\u7528\u6709\u6548\u7684 Codex \u7F13\u5B58\u5019\u9009\uFF1B\u6B64\u6765\u6E90\u4E0D\u8BC1\u660E\u5BBF\u4E3B\u5B9E\u9645\u52A0\u8F7D\u3002"] };
-  throw Error(`\u672A\u627E\u5230\u6709\u6548 Core\u3002${notices2.join("\uFF1B")}\uFF1BCodex \u7F13\u5B58\u6CA1\u6709\u5B8C\u6574\u7248\u672C\u3002\u8BF7\u6253\u5F00\u8BBE\u7F6E\u9009\u62E9\u56FA\u5B9A\u8DEF\u5F84\u3002`);
+  return void 0;
+}
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function resolveCore(options) {
+  if (options.mode === "fixed") {
+    if (!options.fixedPath) throw Error("\u56FA\u5B9A Core \u8DEF\u5F84\u4E3A\u7A7A\uFF0C\u8BF7\u6253\u5F00\u8BBE\u7F6E\u586B\u5199\u8DEF\u5F84\u3002");
+    try {
+      return { ...validateFixed(options.fixedPath), source: "fixed", notices: [] };
+    } catch (error) {
+      throw Error(`\u56FA\u5B9A Core \u8DEF\u5F84\u65E0\u6548\uFF1A${options.fixedPath}\uFF1B${errorMessage(error)}\u3002\u8BF7\u6253\u5F00\u8BBE\u7F6E\u68C0\u67E5\u3002`);
+    }
+  }
+  const home = (0, import_fs4.realpathSync)(options.home);
+  const notices2 = [];
+  let rows = [];
+  try {
+    rows = claudeRegistrations(home);
+  } catch (error) {
+    notices2.push(`Claude \u5B89\u88C5\u767B\u8BB0\u4E0D\u53EF\u7528\uFF1A${errorMessage(error)}`);
+  }
+  const workingDirectory = options.workingDirectory ? path5.resolve(options.workingDirectory) : void 0;
+  const scoped = rows.filter((row) => (row.scope === "project" || row.scope === "local") && typeof row.projectPath === "string" && path5.resolve(row.projectPath) === workingDirectory);
+  const applicable = scoped.length ? scoped : rows.filter((row) => row.scope === "user");
+  let claude;
+  if (applicable.length) {
+    try {
+      claude = readClaudeCandidate(applicable);
+    } catch (error) {
+      if (applicable.length > 1) throw Error(`\u9002\u7528\u7684 Claude Core \u5B89\u88C5\u65E0\u6CD5\u552F\u4E00\u786E\u8BA4\uFF1A${errorMessage(error)}\u3002\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u9009\u62E9\u56FA\u5B9A\u8DEF\u5F84\u3002`);
+      if (scoped.length) throw Error(`\u5F53\u524D\u5DE5\u7A0B\u7684 Claude Core \u5B89\u88C5\u4E0D\u53EF\u7528\uFF1A${errorMessage(error)}\u3002\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u9009\u62E9\u56FA\u5B9A\u8DEF\u5F84\u3002`);
+      notices2.push(`Claude \u5B89\u88C5\u767B\u8BB0\u4E0D\u53EF\u7528\uFF1A${errorMessage(error)}`);
+    }
+  } else if (!notices2.length) {
+    notices2.push("\u6CA1\u6709\u9002\u7528\u7684 Claude Core \u5B89\u88C5\u767B\u8BB0\u3002");
+  }
+  if (claude && scoped.length) return { ...claude, source: "claude-installed", notices: notices2 };
+  const codex = findCodexCandidate(home, claude == null ? void 0 : claude.version);
+  if (codex) {
+    if (claude) notices2.push(`Claude \u5B89\u88C5\u767B\u8BB0\u4E3A ${claude.version}\uFF0CDashboard \u9009\u7528\u8F83\u65B0\u7684\u7A33\u5B9A\u7248\u672C\u3002`);
+    notices2.push("\u6B64\u5904\u663E\u793A Dashboard \u4F7F\u7528\u7684 Codex \u7F13\u5B58\u5019\u9009\u3002\u5BBF\u4E3B\u5B9E\u9645\u52A0\u8F7D\u7684\u7248\u672C\u8BF7\u5728\u5BF9\u5E94\u5BBF\u4E3B\u6838\u5BF9\u3002");
+    return { ...codex, source: "codex-cache", notices: notices2 };
+  }
+  if (claude) return { ...claude, source: "claude-installed", notices: notices2 };
+  throw Error(`\u672A\u627E\u5230\u6709\u6548 Core\u3002${notices2.join(" ")} Codex \u9ED8\u8BA4\u7F13\u5B58\u6CA1\u6709\u5B8C\u6574\u7684\u517C\u5BB9\u7A33\u5B9A\u7248\u672C\u3002\u8BF7\u6253\u5F00\u8BBE\u7F6E\u9009\u62E9\u56FA\u5B9A\u8DEF\u5F84\u3002`);
 }
 
 // src/reading-state.ts
@@ -5126,13 +5318,13 @@ function selectContentLeaf(workspace, dashboardType, newTab = false) {
   });
   return existing != null ? existing : workspace.getLeaf("tab");
 }
-async function openDashboardInMain(workspace, type, state, validate2) {
+async function openDashboardInMain(workspace, type, state, validate) {
   const destination = workspace.getLeaf("tab");
   try {
     await destination.setViewState({ type, active: true, state: { ...state, placement: "main" } });
     destination.setPinned(true);
     await workspace.revealLeaf(destination);
-    validate2(destination);
+    validate(destination);
   } catch (error) {
     destination.detach();
     throw error;
@@ -13195,7 +13387,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
       text: trust.contractLabel
     });
     strip.createDiv({ cls: "flowdesk-muted", text: trust.tooltip });
-    if (core) strip.createDiv({ cls: "flowdesk-muted", text: `${core.source} \xB7 ${core.root}${core.notices.length ? "\n" + core.notices.join("\n") : ""}` });
+    if (core) strip.createDiv({ cls: "flowdesk-muted", text: `${CORE_SOURCE_LABEL[core.source]} \xB7 ${core.root}${core.notices.length ? "\n" + core.notices.join("\n") : ""}` });
   }
   renderPrimaryDiagnostic(container, status, taskTitle, taskId) {
     const card = container.createDiv({
@@ -13868,7 +14060,7 @@ var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTa
     containerEl.empty();
     containerEl.addClass("flowdesk-dashboard-settings");
     containerEl.createEl("h2", { text: "FlowDesk Dashboard" });
-    new import_obsidian7.Setting(containerEl).setName("Core \u6765\u6E90").setDesc("\u8DDF\u968F\u6A21\u5F0F\u4F18\u5148\u4F7F\u7528 Claude \u5B89\u88C5\u767B\u8BB0\uFF0C\u7F3A\u5931\u65F6\u68C0\u67E5 Codex \u7F13\u5B58\uFF1B\u56FA\u5B9A\u6A21\u5F0F\u4F7F\u7528\u6307\u5B9A\u8DEF\u5F84\u3002").addDropdown((dropdown) => {
+    new import_obsidian7.Setting(containerEl).setName("Core \u6765\u6E90").setDesc("\u8DDF\u968F\u6A21\u5F0F\u4FDD\u7559\u5F53\u524D\u5DE5\u7A0B\u7684 Claude \u4E13\u5C5E\u767B\u8BB0\uFF0C\u5176\u4F59\u60C5\u51B5\u4F18\u5148\u9009\u62E9\u8F83\u65B0\u7684\u517C\u5BB9\u7A33\u5B9A\u7248\u3002\u56FA\u5B9A\u6A21\u5F0F\u4F7F\u7528\u6307\u5B9A\u8DEF\u5F84\u3002").addDropdown((dropdown) => {
       var _a;
       return dropdown.addOption("installed", "\u8DDF\u968F\u5DF2\u5B89\u88C5 Core").addOption("fixed", "\u56FA\u5B9A\u8DEF\u5F84").setValue((_a = this.plugin.settings.coreMode) != null ? _a : this.plugin.settings.flowdeskRoot ? "fixed" : "installed").onChange(async (value) => {
         this.plugin.settings.coreMode = value;
@@ -13887,7 +14079,7 @@ var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTa
         recheck.addEventListener("click", inspect);
         const source = status.createDiv({ cls: "flowdesk-core-row" });
         source.createSpan({ cls: "flowdesk-core-label", text: "\u6765\u6E90" });
-        source.createSpan({ text: { fixed: "\u56FA\u5B9A\u8DEF\u5F84", "claude-installed": "Claude \u5B89\u88C5\u767B\u8BB0", "codex-cache": "Codex \u7F13\u5B58" }[core.source] });
+        source.createSpan({ text: CORE_SOURCE_LABEL[core.source] });
         const location = status.createDiv({ cls: "flowdesk-core-row" });
         location.createSpan({ cls: "flowdesk-core-label", text: "\u8DEF\u5F84" });
         location.createSpan({ cls: "flowdesk-core-path", text: core.root });
