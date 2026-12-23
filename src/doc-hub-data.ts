@@ -1,12 +1,13 @@
-// 文档中心纯函数数据层：不依赖 Obsidian 运行时，便于隔离测试。
+// 知识中心纯函数数据层：不依赖 Obsidian 运行时，便于隔离测试。
+import { isHistorical } from './knowledge-health';
+
 export type DocHubKind = 'doc' | 'plan' | 'research' | 'atlas';
-export type DocHubTab = 'recent' | 'project' | 'pinned';
+export type DocHubTab = 'home' | 'recent' | 'project' | 'pinned' | 'review';
 export type Frontmatter = Record<string, unknown>;
 
 export const DOC_HUB_KIND_LABELS: Record<DocHubKind, string> = { doc: '文档', plan: '方案', research: '调研', atlas: '图集' };
 export const DOC_HUB_FOLDERS: Record<string, DocHubKind> = { 'Notes/Docs': 'doc', 'Notes/Plans': 'plan', 'Notes/Research': 'research' };
 export const UNLINKED_PROJECT = '未关联项目';
-export const HIDDEN_STATUSES = new Set(['superseded', 'archived']);
 export const SUMMARY_LIMIT = 90;
 
 export interface DocHubDoc {
@@ -15,6 +16,8 @@ export interface DocHubDoc {
   kind: DocHubKind;
   status: string;
   projects: string[];
+  historical?: boolean;
+  topics?: string[];
   mtime: number;
   pinned: boolean;
   reviewedAt: number | null;
@@ -23,11 +26,11 @@ export interface DocHubDoc {
   atlas?: { collection: string; documentPath: string | null; entryPath: string | null; pages: Array<{ title: string; path: string; haystack: string }>; searchText: string };
 }
 /** project 缺省或 undefined 表示全部项目；取值与 `groupByProject` 的组名一致（含“未关联项目”）。 */
-export interface DocHubFilter { kind: DocHubKind | 'all'; query: string; showSuperseded: boolean; project?: string }
+export interface DocHubFilter { kind: DocHubKind | 'all'; query: string; showSuperseded: boolean; project?: string; sharedOnly?: boolean; topic?: string }
 
-/** 目录决定类型；只认三个目录的顶层 *.md，嵌套（如 Archive）返回 null。 */
+/** 目录决定类型；收录嵌套 Markdown，排除隐藏路径。 */
 export function kindOfPath(path: string): DocHubKind | null {
-  const match = /^(Notes\/(?:Docs|Plans|Research))\/[^/]+\.md$/.exec(path);
+  const match = /^(Notes\/(?:Docs|Plans|Research))\/(?!\.)(?:[^/]+\/(?!\.))*[^/]+\.md$/.exec(path);
   return match ? DOC_HUB_FOLDERS[match[1]] : null;
 }
 
@@ -41,10 +44,10 @@ function flatten(value: unknown): unknown[] {
 export function projectsOf(meta: Frontmatter): string[] {
   const names: string[] = [];
   for (const item of [...flatten(meta.projects), ...flatten(meta.project)]) {
-    if (item === null || item === undefined || item === '') continue;
-    const text = String(item).trim();
+    if (typeof item !== 'string') continue;
+    const text = item.trim();
     const link = /\[\[([^\]|]+)/.exec(text);
-    const name = (link ? link[1] : text).trim().replace(/\.md$/, '').split('/').pop()!.trim();
+    const name = (link ? link[1].split('#')[0] : text).trim().replace(/\.md$/, '').split('/').pop()!.trim();
     if (name && !names.includes(name)) names.push(name);
   }
   return names;
@@ -89,24 +92,29 @@ export function buildDoc(path: string, basename: string, mtime: number, meta: Fr
   const fm = meta ?? {};
   const title = typeof fm.title === 'string' && fm.title.trim() ? fm.title.trim() : basename;
   const status = fm.status === undefined || fm.status === null ? '' : String(fm.status).trim();
-  return { path, title, kind, status, projects: projectsOf(fm), mtime, pinned: fm.pinned === true, reviewedAt: parseReviewed(fm.reviewed), summary };
+  const tags = flatten(fm.tags).filter((tag): tag is string => typeof tag === 'string');
+  const topics = [...new Set(tags.flatMap(tag => tag.split(/[\s,，]+/)).map(tag => tag.replace(/^#/, '')).filter(Boolean))];
+  return { path, title, kind, status, historical: isHistorical(path, fm), topics, projects: projectsOf(fm), mtime, pinned: fm.pinned === true, reviewedAt: parseReviewed(fm.reviewed), summary };
 }
 
-/** 图集卡：路径指向统一入口（没有则第一页）；不参与置顶/回看，也没有状态。 */
-export function buildAtlasDoc(c: { collection: string; project: string; title: string; documentPath?: string | null; entryPath: string | null; pages: Array<{ title: string; path: string; haystack: string }>; mtime: number; searchText: string }): DocHubDoc {
+/** 图集卡沿用主文档的历史标记，置顶仍由偏好管理。 */
+export function buildAtlasDoc(c: { sourceMeta?: Frontmatter; collection: string; project: string; title: string; documentPath?: string | null; entryPath: string | null; pages: Array<{ title: string; path: string; haystack: string }>; mtime: number; searchText: string }): DocHubDoc {
   return {
     path: c.entryPath ?? c.pages[0]?.path ?? c.collection, title: c.title, kind: 'atlas', status: '', projects: c.project === UNLINKED_PROJECT ? [] : [c.project],
+    historical: isHistorical(c.documentPath ?? '', c.sourceMeta ?? {}),
     mtime: c.mtime, pinned: false, reviewedAt: null, summary: '', atlas: { collection: c.collection, documentPath: c.documentPath ?? null, entryPath: c.entryPath, pages: c.pages, searchText: c.searchText },
   };
 }
 
-export function isHidden(doc: DocHubDoc): boolean { return HIDDEN_STATUSES.has(doc.status.toLowerCase()); }
+export function isHidden(doc: DocHubDoc): boolean { return doc.historical ?? isHistorical(doc.path, { status: doc.status }); }
 
 export function filterDocs(docs: DocHubDoc[], filter: DocHubFilter): DocHubDoc[] {
   const query = filter.query.trim().toLowerCase();
   return docs.filter(doc => (filter.showSuperseded || !isHidden(doc)) && (filter.kind === 'all' || doc.kind === filter.kind)
+    && (!filter.sharedOnly || doc.projects.length > 1)
+    && (!filter.topic || doc.topics?.includes(filter.topic))
     && (!filter.project || (doc.projects.length ? doc.projects : [UNLINKED_PROJECT]).includes(filter.project))
-    && (!query || `${doc.title} ${doc.summary} ${doc.projects.join(' ')} ${doc.path}`.toLowerCase().includes(query) || !!doc.atlas?.searchText.includes(query)));
+    && (!query || `${doc.title} ${doc.summary} ${doc.projects.join(' ')} ${doc.path} ${doc.topics?.join(' ') ?? ''}`.toLowerCase().includes(query) || !!doc.atlas?.searchText.includes(query)));
 }
 
 const DAY = 86400000;
@@ -128,7 +136,13 @@ export interface ProjectGroup { name: string; docs: DocHubDoc[]; latest: number 
 /** 按项目视角：多项目文档出现在每个项目下；组按篇数倒序（未关联项目固定最后），组内 mtime 倒序。 */
 export function groupByProject(docs: DocHubDoc[]): ProjectGroup[] {
   const map = new Map<string, DocHubDoc[]>();
-  for (const doc of docs) for (const name of doc.projects.length ? doc.projects : [UNLINKED_PROJECT]) map.set(name, [...(map.get(name) ?? []), doc]);
+  for (const doc of docs) {
+    for (const name of doc.projects.length ? doc.projects : [UNLINKED_PROJECT]) {
+      const list = map.get(name);
+      if (list) list.push(doc);
+      else map.set(name, [doc]);
+    }
+  }
   return [...map.entries()].map(([name, list]) => {
     const sorted = [...list].sort((a, b) => b.mtime - a.mtime);
     return { name, docs: sorted, latest: sorted[0].mtime };
@@ -177,7 +191,7 @@ export function markReviewed<F>(process: ProcessFrontmatter<F>, file: F, now: Da
 
 // ---- 键盘：焦点在输入框时只响应 Esc ----
 export type DocHubKeyAction = { type: 'focus-search' } | { type: 'tab'; tab: DocHubTab } | { type: 'theme' } | { type: 'style' } | { type: 'fullscreen' } | { type: 'clear' };
-const TAB_KEYS: Record<string, DocHubTab> = { '1': 'recent', '2': 'project', '3': 'pinned' };
+const TAB_KEYS: Record<string, DocHubTab> = { '0': 'home', '1': 'recent', '2': 'project', '3': 'pinned', '4': 'review' };
 
 export function resolveKey(key: string, typing: boolean, modified: boolean): DocHubKeyAction | null {
   if (key === 'Escape') return { type: 'clear' };

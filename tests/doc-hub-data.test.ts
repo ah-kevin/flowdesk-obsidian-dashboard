@@ -9,14 +9,18 @@ import { DOC_HUB_STYLES, effectiveTheme, nextStyle, normalizePrefs, toggleTheme 
 const DAY = 86400000, NOW = new Date(2026, 9, 9, 15, 0, 0).getTime();
 const doc = (path: string, patch: Partial<DocHubDoc> = {}): DocHubDoc => ({ path, title: path, kind: "doc", status: "", projects: [], mtime: NOW, pinned: false, reviewedAt: null, summary: "", ...patch });
 
-test("目录决定类型，嵌套目录与非 Markdown 不收录", () => {
+test("目录决定类型，包含嵌套 Markdown，跳过隐藏路径和非 Markdown", () => {
   assert.equal(kindOfPath("Notes/Docs/a.md"), "doc");
   assert.equal(kindOfPath("Notes/Plans/b.md"), "plan");
   assert.equal(kindOfPath("Notes/Research/c.md"), "research");
-  assert.equal(kindOfPath("Notes/Docs/Archive/a.md"), null);
+  assert.equal(kindOfPath("Notes/Docs/Archive/a.md"), "doc");
+  assert.equal(kindOfPath("Notes/Plans/A/B/a.md"), "plan");
+  assert.equal(kindOfPath("Notes/Research/Lab/a.md"), "research");
+  assert.equal(kindOfPath("Notes/Docs/Lab/.temp/a.md"), null);
+  assert.equal(kindOfPath("Notes/Docs/.hidden.md"), null);
   assert.equal(kindOfPath("Notes/Archive/a.md"), null);
   assert.equal(kindOfPath("Notes/Docs/a.txt"), null);
-  assert.equal(buildDoc("Notes/Docs/Archive/a.md", "a", 1, {}, ""), null);
+  assert.equal(buildDoc("Notes/Docs/Archive/a.md", "a", 1, {}, "")?.historical, true);
   // frontmatter 的 type 不参与分类
   assert.equal(buildDoc("Notes/Plans/x.md", "x", 1, { type: "doc" }, "")?.kind, "plan");
 });

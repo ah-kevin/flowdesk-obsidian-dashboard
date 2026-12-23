@@ -111,6 +111,7 @@ import { DashboardActionsModal, DashboardContentModal, createReadOnlyTextModal }
 import { applyDashboardLayout } from "./dashboard-layout";
 import { openDashboardInMain as openMainDashboard, selectContentLeaf, type DashboardPlacement } from "./dashboard-placement";
 import { FLOWDESK_REPOSITORY_VIEW_TYPE, RepositoryReaderView } from "./repository-reader-view";
+import { KnowledgeRelationsView, RELATIONS_VIEW, openKnowledgeRelations, openCurrentRelations } from "./knowledge-relations-view";
 import { DOC_HUB_HOVER_SOURCE, DOC_HUB_VIEW_TYPE, DocHubView, openDocHub } from "./doc-hub-view";
 import { AtlasPreview } from "./atlas-preview";
 import { normalizePrefs, type DocHubPrefs } from "./doc-hub-style";
@@ -242,13 +243,19 @@ export default class FlowDeskDashboardPlugin extends Plugin {
       if(outcome.kind!=="accepted")throw new Error(outcome.message);
     }}));
     const atlasPreview = this.atlasPreview = new AtlasPreview(this.app);
-    this.registerView(DOC_HUB_VIEW_TYPE,leaf=>new DocHubView(leaf,{prefs:()=>this.settings.docHub,savePrefs:prefs=>this.saveDocHubPrefs(prefs)},atlasPreview));
+    this.registerView(RELATIONS_VIEW, leaf => new KnowledgeRelationsView(leaf));
+    this.registerView(DOC_HUB_VIEW_TYPE, leaf => new DocHubView(leaf, {
+      prefs: () => this.settings.docHub,
+      savePrefs: prefs => this.saveDocHubPrefs(prefs)
+    }, atlasPreview, file => void openKnowledgeRelations(this.app, file?.path ?? null)));
     this.registerMarkdownPostProcessor((element, context) => atlasPreview.addMarkdownLinks(element, context));
     this.registerHoverLinkSource?.(DOC_HUB_HOVER_SOURCE,{display:"文档中心",defaultMod:false});
     this.addRibbonIcon("layout-dashboard", "FlowDesk Dashboard", () => {
       void this.refreshDashboard();
     });
     this.addCommand({id:"open-doc-hub",name:"打开文档中心",callback:()=>void openDocHub(this.app.workspace)});
+    this.addCommand({id:"open-knowledge-relations",name:"打开知识关联",callback:()=>void openCurrentRelations(this.app)});
+    this.addCommand({id:"open-knowledge-hub",name:"打开知识中心",callback:()=>void openDocHub(this.app.workspace)});
     this.addCommand({id:"open-dashboard-in-main",name:"在主区域打开 Dashboard",callback:()=>this.openDashboardInMain()});
     this.addCommand({ id: "start-web-workbench", name: "启动 Web 工作台", callback: () => this.runWorkbenchCommand("start") });
     this.addCommand({ id: "stop-web-workbench", name: "停止 Web 工作台", callback: () => this.runWorkbenchCommand("stop") });
@@ -271,7 +278,11 @@ export default class FlowDeskDashboardPlugin extends Plugin {
     });
     this.registerEvent(
       this.app.workspace.on("file-open", (file) => {
-        if(!file&&(this.openingRepository||this.openingMainDashboards.size||this.app.workspace.getActiveViewOfType(FlowDeskDashboardView)||this.app.workspace.getActiveViewOfType(RepositoryReaderView)))return;
+        if (!file && (this.openingRepository || this.openingMainDashboards.size ||
+          this.app.workspace.getActiveViewOfType(FlowDeskDashboardView) ||
+          this.app.workspace.getActiveViewOfType(RepositoryReaderView) ||
+          this.app.workspace.getActiveViewOfType(KnowledgeRelationsView) ||
+          this.app.workspace.getActiveViewOfType(DocHubView))) return;
         void this.getSidebarDashboardView()?.syncToActiveFile(file);
       })
     );
@@ -308,6 +319,7 @@ export default class FlowDeskDashboardPlugin extends Plugin {
     this.app.workspace.detachLeavesOfType(FLOWDESK_DASHBOARD_VIEW_TYPE);
     this.app.workspace.detachLeavesOfType(FLOWDESK_REPOSITORY_VIEW_TYPE);
     this.app.workspace.detachLeavesOfType(DOC_HUB_VIEW_TYPE);
+    this.app.workspace.detachLeavesOfType(RELATIONS_VIEW);
     await stopWorkbench;
   }
 

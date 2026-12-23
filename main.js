@@ -291,7 +291,7 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 init_define_WORKBENCH_RUNTIME();
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 var import_child_process4 = require("child_process");
 
 // src/tasknotes-auth.ts
@@ -1498,10 +1498,10 @@ init_define_WORKBENCH_RUNTIME();
 function fdCreateEl(parent, tag, options = {}) {
   var _a;
   const element = parent.ownerDocument.createElement(tag);
-  const values = typeof options === "string" ? { cls: options } : options;
-  if (values.cls) fdAddClass(element, values.cls);
-  if (values.text !== void 0) element.textContent = String(values.text);
-  for (const [name, value] of Object.entries((_a = values.attr) != null ? _a : {})) element.setAttribute(name, String(value));
+  const values2 = typeof options === "string" ? { cls: options } : options;
+  if (values2.cls) fdAddClass(element, values2.cls);
+  if (values2.text !== void 0) element.textContent = String(values2.text);
+  for (const [name, value] of Object.entries((_a = values2.attr) != null ? _a : {})) element.setAttribute(name, String(value));
   parent.appendChild(element);
   return element;
 }
@@ -2286,9 +2286,9 @@ function panelNotice(parent, kind, text3, renderMarkdown, open2, destination) {
   panelIcon(header, notices[kind].icon, 17);
   fdCreateSpan(header, { text: notices[kind].title });
   if (open2 && destination) {
-    const button = fdCreateEl(header, "button", { cls: "flowdesk-notice-link", text: "\u67E5\u770B " + destination, attr: { type: "button" } });
-    panelIcon(button, "arrow", 14);
-    button.addEventListener("click", open2);
+    const button2 = fdCreateEl(header, "button", { cls: "flowdesk-notice-link", text: "\u67E5\u770B " + destination, attr: { type: "button" } });
+    panelIcon(button2, "arrow", 14);
+    button2.addEventListener("click", open2);
   }
   body(card, text3, renderMarkdown);
 }
@@ -2314,8 +2314,8 @@ var TaskContentRenderer = class {
       if (!this.dependencies.showSourceActions)
         return;
       const row = fdCreateDiv(parent, { cls: "flowdesk-source-actions" });
-      const button = fdCreateEl(row, "button", { cls: "flowdesk-content-source", text: "\u5728\u539F\u6587\u67E5\u770B", attr: { "aria-label": `${section2.source ? "\u6253\u5F00\u8FD9\u4E00\u6761\u539F\u6587" : "\u6253\u5F00\u4EFB\u52A1\u539F\u6587"}\uFF1A${displayTimedHeading(section2.heading)}` } });
-      button.addEventListener("click", (event) => {
+      const button2 = fdCreateEl(row, "button", { cls: "flowdesk-content-source", text: "\u5728\u539F\u6587\u67E5\u770B", attr: { "aria-label": `${section2.source ? "\u6253\u5F00\u8FD9\u4E00\u6761\u539F\u6587" : "\u6253\u5F00\u4EFB\u52A1\u539F\u6587"}\uFF1A${displayTimedHeading(section2.heading)}` } });
+      button2.addEventListener("click", (event) => {
         void this.dependencies.openSource(content.taskId, section2, event);
       });
       if (section2.source) {
@@ -3704,20 +3704,20 @@ var CaseReferenceList = class {
     const current = () => this.generation === token;
     const renderLink = (links, item, renderEpoch) => {
       var _a;
-      const button = fdCreateEl(links, "button", { cls: "flowdesk-case-related-link", attr: { title: item.raw, "aria-label": `${item.label} \xB7 ${item.subtitle}` } });
+      const button2 = fdCreateEl(links, "button", { cls: "flowdesk-case-related-link", attr: { title: item.raw, "aria-label": `${item.label} \xB7 ${item.subtitle}` } });
       const web = /^https?:\/\//i.test(parseReferenceText(item.raw).target);
-      const icon = fdCreateSpan(button, { cls: "flowdesk-reference-icon", attr: { "aria-hidden": "true" } });
+      const icon = fdCreateSpan(button2, { cls: "flowdesk-reference-icon", attr: { "aria-hidden": "true" } });
       (_a = dependencies.icon) == null ? void 0 : _a.call(dependencies, icon, web ? "globe" : "file-text");
-      const copy = fdCreateSpan(button, { cls: "flowdesk-reference-copy" });
+      const copy = fdCreateSpan(button2, { cls: "flowdesk-reference-copy" });
       fdCreateSpan(copy, { cls: "flowdesk-reference-title", text: item.label });
       fdCreateSpan(copy, { cls: "flowdesk-reference-type", text: item.subtitle });
-      fdCreateSpan(button, { cls: "flowdesk-reference-arrow", text: web ? "\u2197" : "\u2192", attr: { "aria-hidden": "true" } });
+      fdCreateSpan(button2, { cls: "flowdesk-reference-arrow", text: web ? "\u2197" : "\u2192", attr: { "aria-hidden": "true" } });
       const open2 = (event) => {
         if (current() && epoch === renderEpoch)
           void dependencies.open(item.raw, event);
       };
-      button.addEventListener("click", open2);
-      button.addEventListener("keydown", (event) => {
+      button2.addEventListener("click", open2);
+      button2.addEventListener("keydown", (event) => {
         if ((event.metaKey || event.ctrlKey) && ["Enter", " "].includes(event.key)) {
           event.preventDefault();
           open2(event);
@@ -3978,8 +3978,8 @@ ${compact ? `Core ${core.version} \xB7 ` : ""}${CORE_SOURCE_LABEL[core.source]} 
       text: state.error || (state.loading ? "\u6B63\u5728\u8BFB\u53D6 Work Case snapshot..." : "\u5C1A\u672A\u8BFB\u53D6 Work Case snapshot\u3002")
     });
     if (state.error && this.dependencies.openSettings) {
-      const button = fdCreateEl(container, "button", { text: "\u6253\u5F00 Dashboard \u8BBE\u7F6E" });
-      button.addEventListener("click", () => {
+      const button2 = fdCreateEl(container, "button", { text: "\u6253\u5F00 Dashboard \u8BBE\u7F6E" });
+      button2.addEventListener("click", () => {
         var _a, _b;
         return (_b = (_a = this.dependencies).openSettings) == null ? void 0 : _b.call(_a);
       });
@@ -4445,8 +4445,8 @@ ${section2.text}`)] : ["Case\u72EC\u7ACB\u539F\u6587\u672A\u8BFB\u53D6\uFF1BCont
         void this.dependencies.openTask(task.id, "child", event);
       });
       for (const source of task.sources) {
-        const button = fdCreateEl(sources, "button", { text: `\u67E5\u770B\u6765\u6E90\u4EFB\u52A1\uFF1A${source.field} \xB7 API details ${source.line_start}\u2013${source.line_end}` });
-        button.addEventListener("click", (event) => {
+        const button2 = fdCreateEl(sources, "button", { text: `\u67E5\u770B\u6765\u6E90\u4EFB\u52A1\uFF1A${source.field} \xB7 API details ${source.line_start}\u2013${source.line_end}` });
+        button2.addEventListener("click", (event) => {
           var _a, _b;
           void ((_b = (_a = this.dependencies).openTaskSource) == null ? void 0 : _b.call(_a, task.id, { ...source }, event));
         });
@@ -5155,10 +5155,10 @@ var DashboardActionsModal = class extends DashboardContentModal {
     let instance;
     super(app, heading2, (container) => {
       for (const action of actions) {
-        const button = container.createEl("button", { cls: "flowdesk-menu-action", text: action.label });
-        button.addEventListener("click", async (event) => {
-          if (button.disabled) return;
-          button.disabled = true;
+        const button2 = container.createEl("button", { cls: "flowdesk-menu-action", text: action.label });
+        button2.addEventListener("click", async (event) => {
+          if (button2.disabled) return;
+          button2.disabled = true;
           try {
             if (!action.label.startsWith("\u590D\u5236")) instance.close();
             await action.run(event);
@@ -5166,7 +5166,7 @@ var DashboardActionsModal = class extends DashboardContentModal {
           } catch (e) {
             new import_obsidian.Notice("\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u6838\u5BF9\u540E\u91CD\u8BD5\u3002");
           } finally {
-            button.disabled = false;
+            button2.disabled = false;
           }
         });
       }
@@ -10555,17 +10555,991 @@ var RepositoryReaderView = class extends import_obsidian2.ItemView {
   }
 };
 
-// src/doc-hub-view.ts
-init_define_WORKBENCH_RUNTIME();
-var import_obsidian4 = require("obsidian");
-
-// src/atlas-index.ts
+// src/knowledge-relations-view.ts
 init_define_WORKBENCH_RUNTIME();
 var import_obsidian3 = require("obsidian");
 
+// src/knowledge-health.ts
+init_define_WORKBENCH_RUNTIME();
+function values(raw) {
+  if (Array.isArray(raw)) return raw.flatMap(values);
+  return typeof raw === "string" && raw.trim() ? [raw.trim()] : [];
+}
+function isHistorical(path9, meta) {
+  var _a;
+  const status = String((_a = meta.status) != null ? _a : "").trim().toLowerCase();
+  return status === "archived" || status === "superseded" || /(?:^|\/)archive\//i.test(path9) || String(meta.archived).trim().toLowerCase() === "true" || values(meta.tags).some((tags) => tags.split(/[\s,]+/).some((tag) => /^#?archived$/i.test(tag)));
+}
+function fileMetadata(app, file) {
+  var _a, _b;
+  const cache = app.metadataCache.getFileCache(file);
+  if (!cache) return;
+  const meta = (_a = cache.frontmatter) != null ? _a : {};
+  return ((_b = cache.tags) == null ? void 0 : _b.some(({ tag }) => tag.toLowerCase() === "#archived")) ? { ...meta, archived: true } : meta;
+}
+function knowledgeWarnings(app, file) {
+  var _a, _b, _c, _d;
+  const meta = fileMetadata(app, file);
+  if (!meta) return ["\u5C5E\u6027\u6682\u672A\u89E3\u6790"];
+  if (isHistorical(file.path, meta)) return [];
+  const issues = /* @__PURE__ */ new Set();
+  if (meta.review_state === "needs_review") issues.add("\u5DF2\u6807\u8BB0\u5F85\u6838\u5BF9");
+  const unresolved = Object.keys((_b = (_a = app.metadataCache.unresolvedLinks) == null ? void 0 : _a[file.path]) != null ? _b : {});
+  if (unresolved.length) issues.add("\u6709 " + unresolved.length + " \u4E2A\u672A\u89E3\u6790\u7684\u94FE\u63A5");
+  for (const key of ["sources", "supersedes"]) {
+    for (const value of values(meta[key])) {
+      const ref = (_d = (_c = value.match(/^\[\[([^\]|#]+)/)) == null ? void 0 : _c[1]) == null ? void 0 : _d.trim();
+      if (!ref || /^\w+:/.test(ref)) continue;
+      const target = app.metadataCache.getFirstLinkpathDest(ref, file.path);
+      if (!target) {
+        issues.add(key === "sources" ? "\u4F9D\u636E\u94FE\u63A5\u672A\u89E3\u6790" : "\u66FF\u4EE3\u5173\u7CFB\u672A\u89E3\u6790");
+        continue;
+      }
+      if (target.path === file.path) {
+        issues.add("\u4F9D\u636E\u6216\u66FF\u4EE3\u5173\u7CFB\u6307\u5411\u81EA\u8EAB");
+        continue;
+      }
+      if (target.extension !== "md") continue;
+      const prior = fileMetadata(app, target);
+      if (!prior) continue;
+      const history = isHistorical(target.path, prior);
+      if (key === "sources" && history) issues.add("\u5F15\u7528\u4E86\u5386\u53F2\u4F9D\u636E");
+      if (key === "supersedes" && !history) issues.add("\u88AB\u66FF\u4EE3\u8D44\u6599\u4ECD\u5728\u666E\u901A\u89C6\u56FE\u4E2D");
+    }
+  }
+  return [...issues];
+}
+
+// src/knowledge-links.ts
+init_define_WORKBENCH_RUNTIME();
+var folders = {
+  Projects: "project",
+  Docs: "doc",
+  Plans: "plan",
+  Research: "research"
+};
+function knowledgeKind(path9) {
+  const parts = path9.split("/");
+  if (parts[0] !== "Notes" || parts.length < 3 || parts.some((p) => !p || p.startsWith(".")) || !path9.endsWith(".md")) return;
+  return Object.prototype.hasOwnProperty.call(folders, parts[1]) ? folders[parts[1]] : void 0;
+}
+function knowledgeIndex(app, history) {
+  var _a;
+  const documents = /* @__PURE__ */ new Map();
+  const incoming = /* @__PURE__ */ new Map();
+  const outgoing = /* @__PURE__ */ new Map();
+  let unparsed = 0;
+  for (const file of app.vault.getMarkdownFiles()) {
+    const kind = knowledgeKind(file.path);
+    if (!kind) continue;
+    const meta = fileMetadata(app, file);
+    if (!meta) {
+      unparsed++;
+      continue;
+    }
+    const historical = isHistorical(file.path, meta);
+    if (historical && !history) continue;
+    const title = typeof meta.title === "string" ? meta.title.trim() : "";
+    documents.set(file.path, { path: file.path, label: title || file.basename, kind, historical });
+    incoming.set(file.path, /* @__PURE__ */ new Set());
+    outgoing.set(file.path, /* @__PURE__ */ new Set());
+  }
+  for (const path9 of documents.keys()) {
+    for (const target of Object.keys((_a = app.metadataCache.resolvedLinks[path9]) != null ? _a : {})) {
+      if (path9 === target || !documents.has(target)) continue;
+      outgoing.get(path9).add(target);
+      incoming.get(target).add(path9);
+    }
+  }
+  return { documents, incoming, outgoing, unparsed };
+}
+function neighbors(index, path9) {
+  var _a, _b;
+  return /* @__PURE__ */ new Set([...(_a = index.incoming.get(path9)) != null ? _a : [], ...(_b = index.outgoing.get(path9)) != null ? _b : []]);
+}
+function knowledgeSlice(index, center, depth) {
+  var _a;
+  const links = /* @__PURE__ */ new Map();
+  const degree = (p) => {
+    if (!links.has(p)) links.set(p, neighbors(index, p));
+    return links.get(p).size;
+  };
+  const order = (a, b) => degree(b) - degree(a) || a.localeCompare(b, "zh-CN");
+  let paths2;
+  if (center === null) {
+    paths2 = [...index.documents.keys()].sort(order);
+  } else {
+    if (!index.documents.has(center)) return { nodes: [], edges: [] };
+    const first = [...neighbors(index, center)].sort(order);
+    const seen = /* @__PURE__ */ new Set([center, ...first]);
+    if (depth === 2) for (const path9 of first) for (const next of neighbors(index, path9)) seen.add(next);
+    paths2 = [...seen];
+  }
+  const nodes = paths2.map((p) => index.documents.get(p));
+  const keys = new Set(paths2);
+  const edges = [];
+  for (const from of paths2) for (const to of (_a = index.outgoing.get(from)) != null ? _a : []) {
+    if (keys.has(to)) edges.push({ from, to });
+  }
+  return { nodes, edges };
+}
+
+// src/knowledge-plot.ts
+init_define_WORKBENCH_RUNTIME();
+var light = { project: "#416cc5", doc: "#178069", plan: "#af6718", research: "#674ccb" };
+var dark = { project: "#94b4ff", doc: "#6ed4bb", plan: "#f1b76b", research: "#b3a0ff" };
+var nodeLimit = 120;
+var edgeLimit = 480;
+var clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+function localGraph(spec) {
+  var _a, _b;
+  const nodes = /* @__PURE__ */ new Map();
+  function add(node) {
+    if (node && !nodes.has(node.path)) {
+      nodes.set(node.path, { ...node, x: 0, y: 0, radius: 0, neighbors: /* @__PURE__ */ new Set() });
+    }
+  }
+  add((_a = spec.nodes.find((n) => n.path === spec.center)) != null ? _a : spec.nodes[0]);
+  if (spec.nodes.length > nodeLimit) add(spec.nodes.find((n) => n.path === spec.selected));
+  let truncated = false;
+  for (const node of spec.nodes) {
+    if (nodes.size === nodeLimit && !nodes.has(node.path)) {
+      truncated = true;
+      break;
+    }
+    add(node);
+  }
+  const edges = [];
+  const outgoing = /* @__PURE__ */ new Map();
+  for (const edge of spec.edges) {
+    const a = nodes.get(edge.from), b = nodes.get(edge.to);
+    if (!a || !b || a === b || ((_b = outgoing.get(a)) == null ? void 0 : _b.has(b))) continue;
+    if (edges.length === edgeLimit) {
+      truncated = true;
+      break;
+    }
+    if (!outgoing.has(a)) outgoing.set(a, /* @__PURE__ */ new Set());
+    outgoing.get(a).add(b);
+    a.neighbors.add(b);
+    b.neighbors.add(a);
+    edges.push([a, b]);
+  }
+  return { nodes, edges, truncated };
+}
+function layout(center, points) {
+  const others = points.slice(1);
+  const order = new Map([...center.neighbors].map((n, i) => [n, i]));
+  const parent = (n) => Math.min(...[...n.neighbors].map((p) => {
+    var _a;
+    return (_a = order.get(p)) != null ? _a : nodeLimit;
+  }), nodeLimit);
+  others.sort((a, b) => Number(order.has(b)) - Number(order.has(a)) || parent(a) - parent(b));
+  const positions = /* @__PURE__ */ new Map([[center, [0, 0]]]);
+  const rings = [];
+  while (others.length) {
+    const capacity = (rings.length + 1) * 10;
+    const size = rings.length === 0 && order.size ? order.size : capacity;
+    rings.push(others.splice(0, Math.min(size, capacity)));
+  }
+  rings.forEach((ring, i) => {
+    const radius = (i + 1) / rings.length;
+    ring.forEach((point, j) => {
+      const angle = 2 * Math.PI * j / ring.length - (ring.length === 2 ? 0 : Math.PI / 2) + i * 0.17;
+      positions.set(point, [radius * Math.cos(angle), radius * Math.sin(angle)]);
+    });
+  });
+  return positions;
+}
+function fitLabel(ctx, label, width) {
+  if (label.length <= 128 && ctx.measureText(label).width <= width) return label;
+  const chars = Array.from(label.slice(0, 128));
+  let lo = 0, hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (ctx.measureText(chars.slice(0, mid).join("") + "\u2026").width <= width) lo = mid;
+    else hi = mid - 1;
+  }
+  return chars.slice(0, lo).join("") + "\u2026";
+}
+function overlaps(a, b) {
+  return a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 1 && b.y < a.y + a.h + 1;
+}
+function mountKnowledgePlot(container, spec) {
+  var _a, _b, _c, _d;
+  const doc = container.ownerDocument;
+  const win = doc.defaultView;
+  const canvas = doc.createElement("canvas");
+  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none";
+  const context = (_a = canvas.getContext) == null ? void 0 : _a.call(canvas, "2d");
+  const { nodes, edges, truncated } = localGraph(spec);
+  const points = [...nodes.values()];
+  const center = points[0];
+  if (!context || !center) {
+    const message = doc.createElement("div");
+    message.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;color:var(--text-muted)";
+    message.textContent = !center ? "\u6682\u65E0\u5173\u8054\u8D44\u6599" : "\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u56FE\u8C31";
+    container.appendChild(message);
+    return { destroy: () => message.remove(), zoom(_factor) {
+    }, select(_path) {
+    }, reset() {
+    } };
+  }
+  const ctx = context;
+  const positions = layout(center, points);
+  const tip = doc.createElement("div");
+  tip.style.cssText = "position:absolute;pointer-events:none;z-index:3;max-width:min(270px,90%);overflow-wrap:anywhere;max-height:45%;overflow:hidden;padding:5px 9px;font-size:12px;border-radius:6px;background:var(--background-primary,#fff);color:var(--text-normal,#222);box-shadow:0 2px 12px #0003";
+  tip.hidden = true;
+  canvas.tabIndex = 0;
+  container.appendChild(canvas);
+  container.appendChild(tip);
+  let width = 0, height = 0, scale = 1, dx = 0, dy = 0;
+  let selected = (_b = nodes.get(spec.selected)) != null ? _b : center;
+  let hover;
+  let drag;
+  let labels = [];
+  let frame = 0, destroyed = false;
+  function draw() {
+    var _a2, _b2;
+    frame = 0;
+    if (destroyed || !width || !height) return;
+    const small = width < 450 || height < 320;
+    const focus = hover != null ? hover : selected;
+    const theme2 = (_a2 = container.closest) == null ? void 0 : _a2.call(container, '[data-theme="dark"],[data-theme="light"],.theme-dark,.theme-light,[data-dark]');
+    const night = (theme2 == null ? void 0 : theme2.getAttribute("data-theme")) === "dark" || (theme2 == null ? void 0 : theme2.classList.contains("theme-dark")) || (theme2 == null ? void 0 : theme2.hasAttribute("data-dark"));
+    const colors = night ? dark : light;
+    const css = (_b2 = win == null ? void 0 : win.getComputedStyle) == null ? void 0 : _b2.call(win, container);
+    const bg = (css == null ? void 0 : css.getPropertyValue("--background-primary").trim()) || (night ? "#1d1e25" : "#fff");
+    const text3 = (css == null ? void 0 : css.getPropertyValue("--text-normal").trim()) || (night ? "#f0eff6" : "#212330");
+    const margin = small ? 34 : 54;
+    const rx = Math.max(1, Math.min(width / 2 - margin, height * 0.7));
+    const ry = Math.max(1, Math.min(height / 2 - margin, width * 0.52));
+    ctx.clearRect(0, 0, width, height);
+    for (const [p, [u, v]] of positions) {
+      p.x = width / 2 + dx + u * rx * scale;
+      p.y = height / 2 + dy + v * ry * scale;
+      const base = points.length > 35 ? 2.4 : small ? 4 : 6;
+      p.radius = p === center ? small ? 8 : 11 : Math.min(base + Math.sqrt(p.neighbors.size) * 0.65, small ? 7 : 10);
+    }
+    for (const [a, b] of edges) {
+      const x = b.x - a.x, y = b.y - a.y, d = Math.hypot(x, y);
+      if (d <= a.radius + b.radius) continue;
+      const active = a === focus || b === focus;
+      ctx.strokeStyle = active ? colors[a === focus ? b.kind : a.kind] : night ? "#8886a5" : "#aaabc1";
+      ctx.lineWidth = active ? 1.35 : 1;
+      ctx.globalAlpha = active ? 0.74 : focus === center ? 0.48 : 0.24;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      if (d > a.radius + b.radius + 13 && (active || edges.length <= 30)) {
+        const ux = x / d, uy = y / d;
+        const endX = b.x - ux * (b.radius + 3), endY = b.y - uy * (b.radius + 3);
+        ctx.moveTo(endX - ux * 5 + uy * 3, endY - uy * 5 - ux * 3);
+        ctx.lineTo(endX, endY);
+        ctx.lineTo(endX - ux * 5 - uy * 3, endY - uy * 5 + ux * 3);
+      }
+      ctx.stroke();
+    }
+    const visible = points.filter((p) => p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height);
+    const priority = (p) => p === focus ? 500 : p === center ? 400 : p === selected ? 300 : (focus.neighbors.has(p) ? 150 : 0) + p.neighbors.size;
+    visible.sort((a, b) => priority(b) - priority(a));
+    const occupied = [];
+    for (const p of visible.slice().reverse()) {
+      const r = p.radius;
+      occupied.push({ x: p.x - r, y: p.y - r, w: 2 * r, h: 2 * r, point: p });
+      ctx.fillStyle = colors[p.kind];
+      if (p === center || p === selected || p === hover) {
+        ctx.globalAlpha = 0.16;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + 6, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = bg;
+      ctx.lineWidth = r > 6 ? 2 : 1;
+      ctx.stroke();
+    }
+    labels = [];
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    const bottom = height - (truncated ? 22 : 3);
+    for (const p of visible) {
+      if (labels.length >= (small ? 10 : 60)) break;
+      const main = p === center || p === selected || p === hover;
+      const size = (small ? 11 : 12) + Number(main);
+      ctx.font = (main ? "600 " : "450 ") + size + "px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif";
+      const title = fitLabel(ctx, p.label || p.path, Math.min(small ? 114 : 180, width * 0.43));
+      const w = ctx.measureText(title).width + 8, h = size + 6;
+      const gap = p.radius + 4;
+      const vertical = [[p.x - w / 2, p.y + gap], [p.x - w / 2, p.y - gap - h]];
+      if (p.y < height / 3) vertical.reverse();
+      const candidates = [...vertical, [p.x + gap, p.y - h / 2], [p.x - gap - w, p.y - h / 2]];
+      for (const [left, top] of candidates) {
+        const x = clamp(left, 3, width - w - 3), y = clamp(top, 3, bottom - h);
+        const box = { x, y, w, h, point: p };
+        if (occupied.some((other) => overlaps(box, other))) continue;
+        ctx.globalAlpha = 0.94;
+        ctx.fillStyle = bg;
+        ctx.fillRect(x, y, w, h);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = main ? colors[p.kind] : text3;
+        ctx.fillText(title, x + w / 2, y + h / 2 + 1);
+        labels.push(box);
+        occupied.push(box);
+        break;
+      }
+    }
+    if (truncated) {
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = text3;
+      ctx.fillText(`\u4EC5\u663E\u793A ${points.length} \u4E2A\u8282\u70B9 \xB7 ${edges.length} \u6761\u94FE\u63A5`, width / 2, height - 11);
+    }
+  }
+  function schedule() {
+    if (destroyed || frame) return;
+    if (win == null ? void 0 : win.requestAnimationFrame) frame = win.requestAnimationFrame(draw);
+    else draw();
+  }
+  function resize() {
+    width = container.clientWidth;
+    height = container.clientHeight;
+    if (!width || !height) return;
+    const ratio = Math.min((win == null ? void 0 : win.devicePixelRatio) || 1, 2, 4096 / Math.max(width, height));
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    schedule();
+  }
+  function locate(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const label = labels.find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+    if (label) return label.point;
+    let nearest, distance = Infinity;
+    for (const p of points) {
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d <= Math.max(8, p.radius + 3) && d < distance) {
+        nearest = p;
+        distance = d;
+      }
+    }
+    return nearest;
+  }
+  function clearHover() {
+    const changed = Boolean(hover);
+    hover = void 0;
+    if (changed) schedule();
+    tip.hidden = true;
+    canvas.style.cursor = drag ? "grabbing" : "grab";
+  }
+  function select(path9) {
+    const p = nodes.get(path9);
+    if (!p || destroyed) return false;
+    selected = p;
+    canvas.setAttribute("aria-label", "\u5C40\u90E8\u56FE\u8C31\uFF0C\u5DF2\u9009 " + (p.label || path9) + "\u3002\u65B9\u5411\u952E\u9009\u62E9\uFF0C\u6B63\u8D1F\u53F7\u7F29\u653E\uFF0C0 \u91CD\u7F6E");
+    schedule();
+    return true;
+  }
+  function choose(point) {
+    select(point.path);
+    spec.onSelect(point.path);
+  }
+  function reset() {
+    dx = dy = 0;
+    scale = 1;
+    clearHover();
+    schedule();
+  }
+  function zoom(factor, x = width / 2, y = height / 2) {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    const next = clamp(scale * factor, 0.45, 6);
+    dx += (x - width / 2 - dx) * (1 - next / scale);
+    dy += (y - height / 2 - dy) * (1 - next / scale);
+    scale = next;
+    clearHover();
+    schedule();
+  }
+  canvas.onpointerdown = (e) => {
+    var _a2;
+    if (drag || e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx, dy, point: locate(e), moved: false };
+    (_a2 = canvas.setPointerCapture) == null ? void 0 : _a2.call(canvas, e.pointerId);
+    clearHover();
+  };
+  canvas.onpointermove = (e) => {
+    if (drag) {
+      if (drag.id !== e.pointerId) return;
+      const x = e.clientX - drag.x, y2 = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(x, y2) < 5) return;
+      drag.moved = true;
+      dx = drag.dx + x;
+      dy = drag.dy + y2;
+      schedule();
+      return;
+    }
+    const p = locate(e);
+    if (!p) return clearHover();
+    if (p !== hover) {
+      hover = p;
+      canvas.style.cursor = "pointer";
+      tip.textContent = p.label || p.path;
+      tip.hidden = false;
+      schedule();
+    }
+    const rect = canvas.getBoundingClientRect();
+    tip.style.left = clamp(e.clientX - rect.left + 12, 2, width - tip.offsetWidth - 2) + "px";
+    const y = e.clientY - rect.top;
+    const top = y > tip.offsetHeight + 14 ? y - tip.offsetHeight - 12 : y + 12;
+    tip.style.top = clamp(top, 2, height - tip.offsetHeight - 2) + "px";
+  };
+  canvas.onpointerup = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const { point, moved, x, y } = drag;
+    drag = void 0;
+    clearHover();
+    if (point && !moved && Math.hypot(e.clientX - x, e.clientY - y) < 5) choose(point);
+  };
+  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+    if ((drag == null ? void 0 : drag.id) === e.pointerId) drag = void 0;
+    clearHover();
+  };
+  canvas.onpointerleave = clearHover;
+  canvas.onwheel = (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    zoom(Math.exp(clamp(-e.deltaY * 2e-3, -1, 1)), e.clientX - rect.left, e.clientY - rect.top);
+  };
+  canvas.onkeydown = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "0") reset();
+    else if (e.key === "+" || e.key === "=") zoom(1.2);
+    else if (e.key === "-") zoom(1 / 1.2);
+    else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      const step = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+      const p = points[(points.indexOf(selected) + step + points.length) % points.length];
+      if (p.x < 15 || p.x > width - 15 || p.y < 15 || p.y > height - 15) reset();
+      clearHover();
+      choose(p);
+    } else return;
+    e.preventDefault();
+  };
+  const observer = (win == null ? void 0 : win.ResizeObserver) ? new win.ResizeObserver(resize) : null;
+  if (observer) observer.observe(container);
+  else (_c = win == null ? void 0 : win.addEventListener) == null ? void 0 : _c.call(win, "resize", resize);
+  const theme = (win == null ? void 0 : win.MutationObserver) ? new win.MutationObserver(schedule) : null;
+  for (const el of [doc.body, doc.documentElement, (_d = container.closest) == null ? void 0 : _d.call(container, "[data-theme]")]) {
+    if (el) theme == null ? void 0 : theme.observe(el, { attributes: true, attributeFilter: ["class", "data-theme", "data-dark"] });
+  }
+  resize();
+  select(selected.path);
+  return {
+    zoom: (factor) => zoom(factor),
+    reset,
+    select,
+    destroy() {
+      var _a2;
+      destroyed = true;
+      if (frame) win == null ? void 0 : win.cancelAnimationFrame(frame);
+      observer == null ? void 0 : observer.disconnect();
+      if (!observer) (_a2 = win == null ? void 0 : win.removeEventListener) == null ? void 0 : _a2.call(win, "resize", resize);
+      theme == null ? void 0 : theme.disconnect();
+      canvas.onpointerdown = canvas.onpointermove = canvas.onpointerup = null;
+      canvas.onpointercancel = canvas.onlostpointercapture = canvas.onpointerleave = null;
+      canvas.onwheel = canvas.onkeydown = null;
+      canvas.remove();
+      tip.remove();
+    }
+  };
+}
+
+// src/knowledge-relations-view.ts
+var RELATIONS_VIEW = "flowdesk-knowledge-relations";
+var kindLabels = { project: "\u9879\u76EE", doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814" };
+function button(parent, title, run, glyph) {
+  const b = parent.createEl("button", { attr: { type: "button", "aria-label": title, title } });
+  if (glyph) (0, import_obsidian3.setIcon)(b, glyph);
+  else b.textContent = title;
+  b.addEventListener("click", run);
+  return b;
+}
+function openCurrentRelations(app) {
+  var _a;
+  const path9 = (_a = app.workspace.getActiveFile()) == null ? void 0 : _a.path;
+  return openKnowledgeRelations(app, path9 && knowledgeKind(path9) ? path9 : null);
+}
+async function openKnowledgeRelations(app, path9) {
+  try {
+    await revealRelations(app, path9);
+  } catch (e) {
+    new import_obsidian3.Notice("\u77E5\u8BC6\u5173\u8054\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
+  }
+}
+async function revealRelations(app, path9) {
+  var _a;
+  const { workspace } = app;
+  const existing = workspace.getLeavesOfType(RELATIONS_VIEW)[0];
+  const leaf = (_a = existing != null ? existing : workspace.getRightLeaf(false)) != null ? _a : workspace.getLeaf("tab");
+  if (!existing) await leaf.setViewState({ type: RELATIONS_VIEW, active: true });
+  await workspace.revealLeaf(leaf);
+  if (leaf.view instanceof KnowledgeRelationsView) leaf.view.focusPath(path9);
+  else new import_obsidian3.Notice("\u77E5\u8BC6\u5173\u8054\u9762\u677F\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
+}
+var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
+  constructor(leaf) {
+    super(leaf);
+    this.center = null;
+    this.selected = "";
+    this.follow = true;
+    this.history = false;
+    this.depth = 1;
+    this.direction = "all";
+    this.disposed = false;
+    this.query = "";
+    this.trail = [];
+  }
+  getViewType() {
+    return RELATIONS_VIEW;
+  }
+  getDisplayText() {
+    return "\u77E5\u8BC6\u5173\u8054";
+  }
+  getIcon() {
+    return "network";
+  }
+  async onOpen() {
+    this.disposed = false;
+    this.contentEl.addClass("fd-relations");
+    const file = this.app.workspace.getActiveFile();
+    if (file && knowledgeKind(file.path)) this.center = file.path;
+    this.registerEvent(this.app.workspace.on("file-open", (next) => {
+      if (this.follow && next && knowledgeKind(next.path) && next.path !== this.center) this.focusPath(next.path);
+    }));
+    const refresh = () => {
+      if (this.disposed) return;
+      window.clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => this.render(), 220);
+    };
+    this.registerEvent(this.app.metadataCache.on("resolve", (f) => {
+      if (knowledgeKind(f.path)) refresh();
+    }));
+    this.registerEvent(this.app.metadataCache.on("changed", (f) => {
+      if (knowledgeKind(f.path)) refresh();
+    }));
+    this.registerEvent(this.app.workspace.on("css-change", refresh));
+    this.registerEvent(this.app.vault.on("rename", (f, previous) => {
+      if (this.center === previous) this.center = f.path;
+      if (this.selected === previous) this.selected = f.path;
+      this.trail = this.trail.map((p) => p === previous ? f.path : p);
+      if (knowledgeKind(previous) || knowledgeKind(f.path)) refresh();
+    }));
+    this.registerEvent(this.app.vault.on("delete", (f) => {
+      if (knowledgeKind(f.path)) refresh();
+    }));
+    this.render();
+  }
+  async onClose() {
+    var _a;
+    this.disposed = true;
+    window.clearTimeout(this.timer);
+    (_a = this.plot) == null ? void 0 : _a.destroy();
+    this.plot = void 0;
+  }
+  focusPath(path9, remember = true) {
+    if (remember && this.center !== path9) this.trail = [...this.trail.slice(-19), this.center];
+    this.center = path9;
+    this.selected = path9 != null ? path9 : "";
+    this.direction = "all";
+    this.query = "";
+    this.depth = 1;
+    this.contentEl.scrollTop = 0;
+    this.render();
+  }
+  render() {
+    var _a, _b, _c, _d;
+    if (this.disposed) return;
+    const root = this.contentEl;
+    const oldScroll = root.scrollTop;
+    const searchFocused = root.querySelector("input") === root.ownerDocument.activeElement;
+    (_a = this.plot) == null ? void 0 : _a.destroy();
+    this.plot = void 0;
+    root.empty();
+    const index = knowledgeIndex(this.app, this.history);
+    const slice = knowledgeSlice(index, this.center, this.depth);
+    const visible = new Set(slice.nodes.map((n) => n.path));
+    if (!visible.has(this.selected)) this.selected = (_c = (_b = slice.nodes[0]) == null ? void 0 : _b.path) != null ? _c : "";
+    const header = root.createDiv({ cls: "fd-rel-title" });
+    button(header, "\u8FD4\u56DE\u4E0A\u4E2A\u4E2D\u5FC3", () => {
+      var _a2;
+      return this.focusPath((_a2 = this.trail.pop()) != null ? _a2 : null, false);
+    }, "arrow-left").disabled = !this.trail.length;
+    header.createEl("strong", { text: this.center ? "\u5C40\u90E8\u56FE\u8C31" : "\u77E5\u8BC6\u56FE\u8C31" });
+    button(header, "\u5168\u90E8\u77E5\u8BC6", () => this.focusPath(null), "globe");
+    button(header, this.follow ? "\u8DDF\u968F\u5F53\u524D\u8D44\u6599\uFF0C\u70B9\u51FB\u56FA\u5B9A" : "\u5DF2\u56FA\u5B9A\uFF0C\u70B9\u51FB\u8DDF\u968F", () => {
+      var _a2;
+      this.follow = !this.follow;
+      const path9 = (_a2 = this.app.workspace.getActiveFile()) == null ? void 0 : _a2.path;
+      if (this.follow && path9 && knowledgeKind(path9)) this.focusPath(path9);
+      else this.render();
+    }, this.follow ? "locate" : "pin").setAttribute("aria-pressed", String(!this.follow));
+    const tools = root.createDiv({ cls: "fd-rel-tools" });
+    if (this.center) {
+      for (const depth of [1, 2]) {
+        button(tools, depth === 1 ? "\u4E00\u5C42" : "\u4E24\u5C42", () => {
+          this.depth = depth;
+          this.render();
+        }).setAttribute("aria-pressed", String(depth === this.depth));
+      }
+    }
+    button(tools, "\u542B\u5386\u53F2", () => {
+      this.history = !this.history;
+      this.render();
+    }).setAttribute("aria-pressed", String(this.history));
+    tools.createSpan({ text: slice.nodes.length + " \u4E2A\u8282\u70B9 \xB7 " + slice.edges.length + " \u6761\u94FE\u63A5" });
+    if (index.unparsed) root.createDiv({ text: index.unparsed + " \u4EFD\u8D44\u6599\u5C5E\u6027\u672A\u5C31\u7EEA\uFF0C\u89E3\u6790\u540E\u5C06\u5237\u65B0\u3002", cls: "fd-rel-muted" });
+    if (!slice.nodes.length) {
+      root.createDiv({ cls: "fd-rel-message", text: this.center ? "\u4E2D\u5FC3\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\u3001\u672A\u89E3\u6790\u6216\u5C5E\u4E8E\u5386\u53F2\u3002\u53EF\u5207\u6362\u542B\u5386\u53F2\uFF0C\u6216\u8FD4\u56DE\u5168\u90E8\u77E5\u8BC6\u3002" : "\u6682\u65E0\u77E5\u8BC6\u8D44\u6599\u3002\u9879\u76EE\u3001\u6587\u6863\u3001\u65B9\u6848\u4E0E\u8C03\u7814\u4F1A\u968F\u89E3\u6790\u7ED3\u679C\u51FA\u73B0\u5728\u8FD9\u91CC\u3002" });
+      return;
+    }
+    if (this.center) {
+      const name = (_d = index.documents.get(this.center)) == null ? void 0 : _d.label;
+      if (name) root.createDiv({ text: "\u4E2D\u5FC3 \xB7 " + name, cls: "fd-rel-center" });
+    }
+    const host = root.createDiv({ cls: "fd-rel-plot" });
+    const summary = root.createDiv({ cls: "fd-rel-controls" });
+    const legend = summary.createDiv({ cls: "fd-rel-legend" });
+    const controls = summary.createDiv({ cls: "fd-rel-zoom" });
+    button(controls, "\u653E\u5927", () => {
+      var _a2;
+      return (_a2 = this.plot) == null ? void 0 : _a2.zoom(1.3);
+    }, "plus");
+    button(controls, "\u7F29\u5C0F", () => {
+      var _a2;
+      return (_a2 = this.plot) == null ? void 0 : _a2.zoom(1 / 1.3);
+    }, "minus");
+    button(controls, "\u91CD\u7F6E\u89C6\u56FE", () => {
+      var _a2;
+      return (_a2 = this.plot) == null ? void 0 : _a2.reset();
+    }, "maximize");
+    for (const [key, value] of Object.entries(kindLabels)) legend.createSpan({ text: value, cls: "is-" + key });
+    const input = root.createEl("input", { attr: { type: "search", placeholder: "\u5728\u5F53\u524D\u8303\u56F4\u67E5\u627E\u8D44\u6599\u2026", "aria-label": "\u5728\u5F53\u524D\u8303\u56F4\u67E5\u627E\u8D44\u6599" } });
+    input.value = this.query;
+    const result = root.createDiv({ cls: "fd-rel-results" });
+    const info = root.createDiv({ cls: "fd-rel-detail" });
+    const choose = (path9) => {
+      var _a2;
+      if (this.disposed || !visible.has(path9)) return;
+      this.selected = path9;
+      this.direction = "all";
+      this.query = input.value = "";
+      result.empty();
+      if (!((_a2 = this.plot) == null ? void 0 : _a2.select(path9))) drawPlot();
+      this.details(info, index, visible, choose);
+      if (root.scrollTop > info.offsetTop) root.scrollTop = info.offsetTop;
+    };
+    const drawPlot = () => {
+      var _a2, _b2;
+      (_a2 = this.plot) == null ? void 0 : _a2.destroy();
+      this.plot = mountKnowledgePlot(host, {
+        ...slice,
+        center: (_b2 = this.center) != null ? _b2 : slice.nodes[0].path,
+        selected: this.selected,
+        onSelect: choose
+      });
+    };
+    const search = () => {
+      this.query = input.value;
+      const q = input.value.trim().toLowerCase();
+      result.empty();
+      if (!q) return;
+      const matches = slice.nodes.filter((n) => (n.label + " " + n.path).toLowerCase().includes(q));
+      result.createDiv({ cls: "fd-rel-muted", text: matches.length > 40 ? "\u524D 40 \u9879\uFF0C\u5171 " + matches.length + " \u9879" : matches.length + " \u9879\u5339\u914D" });
+      for (const n of matches.slice(0, 40)) this.row(result, n, choose);
+    };
+    drawPlot();
+    input.addEventListener("input", search);
+    search();
+    this.details(info, index, visible, choose);
+    if (searchFocused) input.focus({ preventScroll: true });
+    root.scrollTop = oldScroll;
+  }
+  row(container, n, choose) {
+    const control = button(container, n.label, () => choose(n.path));
+    control.textContent = "";
+    control.title = n.path;
+    control.className = "fd-rel-row is-" + n.kind;
+    control.createSpan({ text: n.label });
+    if (n.historical) control.createEl("small", { text: "\u5386\u53F2" });
+    (0, import_obsidian3.setIcon)(control.createSpan(), "chevron-right");
+  }
+  details(el, index, visible, choose) {
+    var _a;
+    el.empty();
+    const n = index.documents.get(this.selected);
+    if (!n) return;
+    const file = this.app.vault.getAbstractFileByPath(n.path);
+    if (!(file instanceof import_obsidian3.TFile)) return;
+    const area = el.createDiv({ cls: "fd-rel-selection" });
+    area.createEl("strong", { text: n.label });
+    area.createDiv({ text: n.path, cls: "fd-rel-muted" });
+    const meta = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
+    if (!n.historical && (meta == null ? void 0 : meta.status) === "draft") area.createDiv({ cls: "fd-rel-message", text: "\u8BBE\u8BA1\u8349\u7A3F\uFF0C\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u5DF2\u7ECF\u5B9E\u65BD\u3002" });
+    if (n.historical) area.createDiv({ cls: "fd-rel-message", text: "\u5386\u53F2\u8D44\u6599\uFF0C\u4EC5\u4F9B\u8FFD\u6EAF\u3002" });
+    else {
+      const warnings = knowledgeWarnings(this.app, file);
+      if (warnings.length) area.createDiv({ cls: "fd-rel-message", text: warnings.join(" \xB7 ") });
+    }
+    const actions = el.createDiv({ cls: "fd-rel-tools" });
+    button(actions, "\u6253\u5F00\u539F\u6587", () => {
+      if (this.app.vault.getAbstractFileByPath(n.path) !== file) {
+        this.render();
+        return;
+      }
+      void this.app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian3.Notice("\u672A\u80FD\u6253\u5F00\u539F\u6587\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
+    }).addClass("mod-cta");
+    button(actions, "\u4EE5\u6B64\u4E3A\u4E2D\u5FC3", () => this.focusPath(n.path)).disabled = n.path === this.center;
+    const list2 = el.createDiv();
+    const renderList = () => {
+      list2.empty();
+      const tabs = list2.createDiv({ cls: "fd-rel-tools" });
+      const related = [...neighbors(index, n.path)].filter((p) => visible.has(p));
+      const options = [
+        ["all", "\u76F8\u90BB", related],
+        ["in", "\u5F15\u7528\u672C\u9875", related.filter((p) => {
+          var _a2;
+          return (_a2 = index.incoming.get(n.path)) == null ? void 0 : _a2.has(p);
+        })],
+        ["out", "\u672C\u9875\u6307\u5411", related.filter((p) => {
+          var _a2;
+          return (_a2 = index.outgoing.get(n.path)) == null ? void 0 : _a2.has(p);
+        })]
+      ];
+      for (const [key, title, paths3] of options) {
+        button(tabs, title + " " + paths3.length, () => {
+          this.direction = key;
+          renderList();
+        }).setAttribute("aria-pressed", String(this.direction === key));
+      }
+      const paths2 = options.find(([key]) => key === this.direction)[2];
+      if (!paths2.length) list2.createDiv({ cls: "fd-rel-muted", text: "\u5F53\u524D\u8303\u56F4\u5185\u6CA1\u6709\u6B64\u7C7B\u94FE\u63A5\u3002" });
+      for (const path9 of paths2) this.row(list2, index.documents.get(path9), choose);
+    };
+    renderList();
+  }
+};
+
+// src/doc-hub-view.ts
+init_define_WORKBENCH_RUNTIME();
+var import_obsidian5 = require("obsidian");
+
+// src/knowledge-home.ts
+init_define_WORKBENCH_RUNTIME();
+
+// src/doc-hub-data.ts
+init_define_WORKBENCH_RUNTIME();
+var DOC_HUB_KIND_LABELS = { doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814", atlas: "\u56FE\u96C6" };
+var DOC_HUB_FOLDERS = { "Notes/Docs": "doc", "Notes/Plans": "plan", "Notes/Research": "research" };
+var UNLINKED_PROJECT = "\u672A\u5173\u8054\u9879\u76EE";
+var SUMMARY_LIMIT = 90;
+function kindOfPath(path9) {
+  const match = /^(Notes\/(?:Docs|Plans|Research))\/(?!\.)(?:[^/]+\/(?!\.))*[^/]+\.md$/.exec(path9);
+  return match ? DOC_HUB_FOLDERS[match[1]] : null;
+}
+var WIKILINK = /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g;
+function flatten(value) {
+  return Array.isArray(value) ? value.flatMap(flatten) : [value];
+}
+function projectsOf(meta) {
+  const names = [];
+  for (const item of [...flatten(meta.projects), ...flatten(meta.project)]) {
+    if (typeof item !== "string") continue;
+    const text3 = item.trim();
+    const link2 = /\[\[([^\]|]+)/.exec(text3);
+    const name = (link2 ? link2[1].split("#")[0] : text3).trim().replace(/\.md$/, "").split("/").pop().trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+function stripFrontmatter(text3) {
+  return text3.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "");
+}
+function summaryOfBody(body2) {
+  let inCode = false;
+  for (const raw of body2.split(/\r?\n/)) {
+    let line = raw.trim();
+    if (/^(```|~~~)/.test(line)) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    if (line.startsWith(">")) line = line.replace(/^[>\s]+/, "").replace(/^\[![^\]]*\][+-]?\s*/, "").trim();
+    if (!line || /^[#|![\-*>`<]/.test(line) || line.startsWith("---")) continue;
+    line = line.replace(WIKILINK, (_m, target, alias) => (alias == null ? void 0 : alias.trim()) || target.split("/").pop().replace(/\.md$/, "")).replace(/[*_`]/g, "");
+    return Array.from(line).slice(0, SUMMARY_LIMIT).join("");
+  }
+  return "";
+}
+function parseReviewed(value) {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
+  const match = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim()) : null;
+  if (!match) return null;
+  const time = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+function formatLocalDate(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function buildDoc(path9, basename3, mtime, meta, summary) {
+  const kind = kindOfPath(path9);
+  if (!kind) return null;
+  const fm = meta != null ? meta : {};
+  const title = typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : basename3;
+  const status = fm.status === void 0 || fm.status === null ? "" : String(fm.status).trim();
+  const tags = flatten(fm.tags).filter((tag) => typeof tag === "string");
+  const topics = [...new Set(tags.flatMap((tag) => tag.split(/[\s,，]+/)).map((tag) => tag.replace(/^#/, "")).filter(Boolean))];
+  return { path: path9, title, kind, status, historical: isHistorical(path9, fm), topics, projects: projectsOf(fm), mtime, pinned: fm.pinned === true, reviewedAt: parseReviewed(fm.reviewed), summary };
+}
+function buildAtlasDoc(c) {
+  var _a, _b, _c, _d, _e, _f;
+  return {
+    path: (_c = (_b = c.entryPath) != null ? _b : (_a = c.pages[0]) == null ? void 0 : _a.path) != null ? _c : c.collection,
+    title: c.title,
+    kind: "atlas",
+    status: "",
+    projects: c.project === UNLINKED_PROJECT ? [] : [c.project],
+    historical: isHistorical((_d = c.documentPath) != null ? _d : "", (_e = c.sourceMeta) != null ? _e : {}),
+    mtime: c.mtime,
+    pinned: false,
+    reviewedAt: null,
+    summary: "",
+    atlas: { collection: c.collection, documentPath: (_f = c.documentPath) != null ? _f : null, entryPath: c.entryPath, pages: c.pages, searchText: c.searchText }
+  };
+}
+function isHidden(doc) {
+  var _a;
+  return (_a = doc.historical) != null ? _a : isHistorical(doc.path, { status: doc.status });
+}
+function filterDocs(docs, filter) {
+  const query = filter.query.trim().toLowerCase();
+  return docs.filter((doc) => {
+    var _a, _b, _c, _d;
+    return (filter.showSuperseded || !isHidden(doc)) && (filter.kind === "all" || doc.kind === filter.kind) && (!filter.sharedOnly || doc.projects.length > 1) && (!filter.topic || ((_a = doc.topics) == null ? void 0 : _a.includes(filter.topic))) && (!filter.project || (doc.projects.length ? doc.projects : [UNLINKED_PROJECT]).includes(filter.project)) && (!query || `${doc.title} ${doc.summary} ${doc.projects.join(" ")} ${doc.path} ${(_c = (_b = doc.topics) == null ? void 0 : _b.join(" ")) != null ? _c : ""}`.toLowerCase().includes(query) || !!((_d = doc.atlas) == null ? void 0 : _d.searchText.includes(query)));
+  });
+}
+var DAY = 864e5;
+function groupRecent(docs, now) {
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
+  const groups = [{ id: "today", label: "\u4ECA\u5929", docs: [] }, { id: "week", label: "7 \u5929\u5185", docs: [] }, { id: "month", label: "30 \u5929\u5185", docs: [] }, { id: "older", label: "\u66F4\u65E9", docs: [] }];
+  for (const doc of [...docs].sort((a, b) => b.mtime - a.mtime)) {
+    const index = doc.mtime >= startOfToday ? 0 : now - doc.mtime < 7 * DAY ? 1 : now - doc.mtime < 30 * DAY ? 2 : 3;
+    groups[index].docs.push(doc);
+  }
+  return groups.filter((group) => group.docs.length);
+}
+function groupByProject(docs) {
+  const map = /* @__PURE__ */ new Map();
+  for (const doc of docs) {
+    for (const name of doc.projects.length ? doc.projects : [UNLINKED_PROJECT]) {
+      const list2 = map.get(name);
+      if (list2) list2.push(doc);
+      else map.set(name, [doc]);
+    }
+  }
+  return [...map.entries()].map(([name, list2]) => {
+    const sorted = [...list2].sort((a, b) => b.mtime - a.mtime);
+    return { name, docs: sorted, latest: sorted[0].mtime };
+  }).sort((a, b) => Number(a.name === UNLINKED_PROJECT) - Number(b.name === UNLINKED_PROJECT) || b.docs.length - a.docs.length || b.latest - a.latest || a.name.localeCompare(b.name));
+}
+function pinnedDocs(docs) {
+  return docs.filter((doc) => doc.pinned).sort((a, b) => {
+    var _a, _b;
+    return Number(b.reviewedAt === null) - Number(a.reviewedAt === null) || ((_a = a.reviewedAt) != null ? _a : 0) - ((_b = b.reviewedAt) != null ? _b : 0) || a.title.localeCompare(b.title);
+  });
+}
+function reviewBadge(doc, now) {
+  if (doc.reviewedAt === null) return { text: "\u672A\u56DE\u770B", tone: "stale" };
+  return { text: `\u56DE\u770B ${agoText(doc.reviewedAt, now)}`, tone: freshness(doc.reviewedAt, now) };
+}
+function freshness(timestamp, now) {
+  const days = (now - timestamp) / DAY;
+  return days < 7 ? "fresh" : days < 30 ? "aging" : "stale";
+}
+function agoText(timestamp, now) {
+  const seconds = Math.max(0, (now - timestamp) / 1e3);
+  if (seconds < 3600) return "\u521A\u521A";
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} \u5C0F\u65F6\u524D`;
+  if (seconds < 86400 * 30) return `${Math.floor(seconds / 86400)} \u5929\u524D`;
+  if (seconds < 86400 * 365) return `${Math.floor(seconds / 86400 / 30)} \u4E2A\u6708\u524D`;
+  return `${Math.floor(seconds / 86400 / 365)} \u5E74\u524D`;
+}
+function pinMutator(pinned) {
+  return (frontmatter) => {
+    if (pinned) frontmatter.pinned = true;
+    else delete frontmatter.pinned;
+  };
+}
+function reviewMutator(date) {
+  return (frontmatter) => {
+    frontmatter.reviewed = date;
+  };
+}
+function setPinned(process2, file, pinned) {
+  return process2(file, pinMutator(pinned));
+}
+function markReviewed(process2, file, now) {
+  return process2(file, reviewMutator(formatLocalDate(now)));
+}
+var TAB_KEYS = { "0": "home", "1": "recent", "2": "project", "3": "pinned", "4": "review" };
+function resolveKey(key, typing, modified) {
+  if (key === "Escape") return { type: "clear" };
+  if (typing || modified) return null;
+  if (key === "/") return { type: "focus-search" };
+  if (TAB_KEYS[key]) return { type: "tab", tab: TAB_KEYS[key] };
+  if (key === "t" || key === "T") return { type: "theme" };
+  if (key === "s" || key === "S") return { type: "style" };
+  if (key === "f" || key === "F") return { type: "fullscreen" };
+  return null;
+}
+
+// src/knowledge-home.ts
+function knowledgeHome(docs) {
+  var _a, _b;
+  const current = docs.filter((doc) => !doc.atlas && !isHidden(doc)).sort((a, b) => b.mtime - a.mtime);
+  const projects = groupByProject(current).filter((group) => group.name !== UNLINKED_PROJECT);
+  const topics = /* @__PURE__ */ new Map();
+  for (const doc of current) {
+    for (const tag of (_a = doc.topics) != null ? _a : []) topics.set(tag, ((_b = topics.get(tag)) != null ? _b : 0) + 1);
+  }
+  const common = current.filter((doc) => doc.pinned || doc.projects.length > 1).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.projects.length - a.projects.length || b.mtime - a.mtime);
+  const shared = current.filter((doc) => doc.projects.length > 1);
+  return {
+    projects: projects.slice(0, 4),
+    topics: [...topics].filter(([, count]) => count > 1).sort(([a, n], [b, m]) => m - n || a.localeCompare(b)).slice(0, 8),
+    common: common.slice(0, 4),
+    recent: current.slice(0, 5),
+    shared: shared.length,
+    sharedProjects: groupByProject(shared).slice(0, 6)
+  };
+}
+function reviewCandidates(docs, warnings) {
+  const candidates = /* @__PURE__ */ new Map();
+  for (const doc of docs) {
+    if (doc.atlas || isHidden(doc)) continue;
+    const reasons = warnings(doc);
+    if (reasons.length) candidates.set(doc.path, reasons);
+  }
+  return candidates;
+}
+
+// src/atlas-index.ts
+init_define_WORKBENCH_RUNTIME();
+var import_obsidian4 = require("obsidian");
+
 // src/atlas-data.ts
 init_define_WORKBENCH_RUNTIME();
-var UNLINKED_PROJECT = "\u672A\u5173\u8054\u9879\u76EE";
+var UNLINKED_PROJECT2 = "\u672A\u5173\u8054\u9879\u76EE";
 var ATLAS_ROOT = "Attachments/archify";
 var EXCLUDED_DIRS = /* @__PURE__ */ new Set([".meta", "tmp", "reference", "source"]);
 var TEXT_LIMIT = 24e3;
@@ -10625,7 +11599,7 @@ function projectByPrefix(collection, projectNames) {
 }
 function resolveProject(collection, docProjects, projectNames) {
   var _a, _b;
-  return (_b = (_a = docProjects[0]) != null ? _a : projectByPrefix(collection, projectNames)) != null ? _b : UNLINKED_PROJECT;
+  return (_b = (_a = docProjects[0]) != null ? _a : projectByPrefix(collection, projectNames)) != null ? _b : UNLINKED_PROJECT2;
 }
 function manifestDocumentPath(manifest) {
   var _a, _b;
@@ -10688,165 +11662,6 @@ function buildAtlasPrompt(c) {
   return lines.join("\n");
 }
 
-// src/doc-hub-data.ts
-init_define_WORKBENCH_RUNTIME();
-var DOC_HUB_KIND_LABELS = { doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814", atlas: "\u56FE\u96C6" };
-var DOC_HUB_FOLDERS = { "Notes/Docs": "doc", "Notes/Plans": "plan", "Notes/Research": "research" };
-var UNLINKED_PROJECT2 = "\u672A\u5173\u8054\u9879\u76EE";
-var HIDDEN_STATUSES = /* @__PURE__ */ new Set(["superseded", "archived"]);
-var SUMMARY_LIMIT = 90;
-function kindOfPath(path9) {
-  const match = /^(Notes\/(?:Docs|Plans|Research))\/[^/]+\.md$/.exec(path9);
-  return match ? DOC_HUB_FOLDERS[match[1]] : null;
-}
-var WIKILINK = /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g;
-function flatten(value) {
-  return Array.isArray(value) ? value.flatMap(flatten) : [value];
-}
-function projectsOf(meta) {
-  const names = [];
-  for (const item of [...flatten(meta.projects), ...flatten(meta.project)]) {
-    if (item === null || item === void 0 || item === "") continue;
-    const text3 = String(item).trim();
-    const link2 = /\[\[([^\]|]+)/.exec(text3);
-    const name = (link2 ? link2[1] : text3).trim().replace(/\.md$/, "").split("/").pop().trim();
-    if (name && !names.includes(name)) names.push(name);
-  }
-  return names;
-}
-function stripFrontmatter(text3) {
-  return text3.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "");
-}
-function summaryOfBody(body2) {
-  let inCode = false;
-  for (const raw of body2.split(/\r?\n/)) {
-    let line = raw.trim();
-    if (/^(```|~~~)/.test(line)) {
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) continue;
-    if (line.startsWith(">")) line = line.replace(/^[>\s]+/, "").replace(/^\[![^\]]*\][+-]?\s*/, "").trim();
-    if (!line || /^[#|![\-*>`<]/.test(line) || line.startsWith("---")) continue;
-    line = line.replace(WIKILINK, (_m, target, alias) => (alias == null ? void 0 : alias.trim()) || target.split("/").pop().replace(/\.md$/, "")).replace(/[*_`]/g, "");
-    return Array.from(line).slice(0, SUMMARY_LIMIT).join("");
-  }
-  return "";
-}
-function parseReviewed(value) {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
-  const match = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim()) : null;
-  if (!match) return null;
-  const time = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
-  return Number.isNaN(time) ? null : time;
-}
-function formatLocalDate(date) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-function buildDoc(path9, basename3, mtime, meta, summary) {
-  const kind = kindOfPath(path9);
-  if (!kind) return null;
-  const fm = meta != null ? meta : {};
-  const title = typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : basename3;
-  const status = fm.status === void 0 || fm.status === null ? "" : String(fm.status).trim();
-  return { path: path9, title, kind, status, projects: projectsOf(fm), mtime, pinned: fm.pinned === true, reviewedAt: parseReviewed(fm.reviewed), summary };
-}
-function buildAtlasDoc(c) {
-  var _a, _b, _c, _d;
-  return {
-    path: (_c = (_b = c.entryPath) != null ? _b : (_a = c.pages[0]) == null ? void 0 : _a.path) != null ? _c : c.collection,
-    title: c.title,
-    kind: "atlas",
-    status: "",
-    projects: c.project === UNLINKED_PROJECT2 ? [] : [c.project],
-    mtime: c.mtime,
-    pinned: false,
-    reviewedAt: null,
-    summary: "",
-    atlas: { collection: c.collection, documentPath: (_d = c.documentPath) != null ? _d : null, entryPath: c.entryPath, pages: c.pages, searchText: c.searchText }
-  };
-}
-function isHidden(doc) {
-  return HIDDEN_STATUSES.has(doc.status.toLowerCase());
-}
-function filterDocs(docs, filter) {
-  const query = filter.query.trim().toLowerCase();
-  return docs.filter((doc) => {
-    var _a;
-    return (filter.showSuperseded || !isHidden(doc)) && (filter.kind === "all" || doc.kind === filter.kind) && (!filter.project || (doc.projects.length ? doc.projects : [UNLINKED_PROJECT2]).includes(filter.project)) && (!query || `${doc.title} ${doc.summary} ${doc.projects.join(" ")} ${doc.path}`.toLowerCase().includes(query) || !!((_a = doc.atlas) == null ? void 0 : _a.searchText.includes(query)));
-  });
-}
-var DAY = 864e5;
-function groupRecent(docs, now) {
-  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
-  const groups = [{ id: "today", label: "\u4ECA\u5929", docs: [] }, { id: "week", label: "7 \u5929\u5185", docs: [] }, { id: "month", label: "30 \u5929\u5185", docs: [] }, { id: "older", label: "\u66F4\u65E9", docs: [] }];
-  for (const doc of [...docs].sort((a, b) => b.mtime - a.mtime)) {
-    const index = doc.mtime >= startOfToday ? 0 : now - doc.mtime < 7 * DAY ? 1 : now - doc.mtime < 30 * DAY ? 2 : 3;
-    groups[index].docs.push(doc);
-  }
-  return groups.filter((group) => group.docs.length);
-}
-function groupByProject(docs) {
-  var _a;
-  const map = /* @__PURE__ */ new Map();
-  for (const doc of docs) for (const name of doc.projects.length ? doc.projects : [UNLINKED_PROJECT2]) map.set(name, [...(_a = map.get(name)) != null ? _a : [], doc]);
-  return [...map.entries()].map(([name, list2]) => {
-    const sorted = [...list2].sort((a, b) => b.mtime - a.mtime);
-    return { name, docs: sorted, latest: sorted[0].mtime };
-  }).sort((a, b) => Number(a.name === UNLINKED_PROJECT2) - Number(b.name === UNLINKED_PROJECT2) || b.docs.length - a.docs.length || b.latest - a.latest || a.name.localeCompare(b.name));
-}
-function pinnedDocs(docs) {
-  return docs.filter((doc) => doc.pinned).sort((a, b) => {
-    var _a, _b;
-    return Number(b.reviewedAt === null) - Number(a.reviewedAt === null) || ((_a = a.reviewedAt) != null ? _a : 0) - ((_b = b.reviewedAt) != null ? _b : 0) || a.title.localeCompare(b.title);
-  });
-}
-function reviewBadge(doc, now) {
-  if (doc.reviewedAt === null) return { text: "\u672A\u56DE\u770B", tone: "stale" };
-  return { text: `\u56DE\u770B ${agoText(doc.reviewedAt, now)}`, tone: freshness(doc.reviewedAt, now) };
-}
-function freshness(timestamp, now) {
-  const days = (now - timestamp) / DAY;
-  return days < 7 ? "fresh" : days < 30 ? "aging" : "stale";
-}
-function agoText(timestamp, now) {
-  const seconds = Math.max(0, (now - timestamp) / 1e3);
-  if (seconds < 3600) return "\u521A\u521A";
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} \u5C0F\u65F6\u524D`;
-  if (seconds < 86400 * 30) return `${Math.floor(seconds / 86400)} \u5929\u524D`;
-  if (seconds < 86400 * 365) return `${Math.floor(seconds / 86400 / 30)} \u4E2A\u6708\u524D`;
-  return `${Math.floor(seconds / 86400 / 365)} \u5E74\u524D`;
-}
-function pinMutator(pinned) {
-  return (frontmatter) => {
-    if (pinned) frontmatter.pinned = true;
-    else delete frontmatter.pinned;
-  };
-}
-function reviewMutator(date) {
-  return (frontmatter) => {
-    frontmatter.reviewed = date;
-  };
-}
-function setPinned(process2, file, pinned) {
-  return process2(file, pinMutator(pinned));
-}
-function markReviewed(process2, file, now) {
-  return process2(file, reviewMutator(formatLocalDate(now)));
-}
-var TAB_KEYS = { "1": "recent", "2": "project", "3": "pinned" };
-function resolveKey(key, typing, modified) {
-  if (key === "Escape") return { type: "clear" };
-  if (typing || modified) return null;
-  if (key === "/") return { type: "focus-search" };
-  if (TAB_KEYS[key]) return { type: "tab", tab: TAB_KEYS[key] };
-  if (key === "t" || key === "T") return { type: "theme" };
-  if (key === "s" || key === "S") return { type: "style" };
-  if (key === "f" || key === "F") return { type: "fullscreen" };
-  return null;
-}
-
 // src/atlas-index.ts
 var SKIP_DIRS = /* @__PURE__ */ new Set([".meta", "tmp", "reference", "source"]);
 var REFERENCE_LIST_CAP = 8;
@@ -10892,7 +11707,7 @@ var AtlasIndex = class {
   }
   projectNames(app) {
     const folder = app.vault.getAbstractFileByPath("Notes/Projects");
-    return folder instanceof import_obsidian3.TFolder ? folder.children.filter((child) => child instanceof import_obsidian3.TFile && child.extension === "md").map((file) => file.basename) : [];
+    return folder instanceof import_obsidian4.TFolder ? folder.children.filter((child) => child instanceof import_obsidian4.TFile && child.extension === "md").map((file) => file.basename) : [];
   }
   /** 项目与标题都取自 artifacts.json 指向的主文档；清单缺失或不可读时只按目录前缀兜底，不阻断。 */
   async contextFor(app, collection, projectNames) {
@@ -10904,7 +11719,7 @@ var AtlasIndex = class {
       if (await app.vault.adapter.exists(manifestPath)) {
         const docPath = manifestDocumentPath(JSON.parse(await app.vault.adapter.read(manifestPath)));
         const file = docPath ? app.vault.getAbstractFileByPath(docPath) : null;
-        if (file instanceof import_obsidian3.TFile) {
+        if (file instanceof import_obsidian4.TFile) {
           const meta = (_a = app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
           if (meta) docProjects = projectsOf(meta);
           doc = { title: typeof (meta == null ? void 0 : meta.title) === "string" && meta.title.trim() ? meta.title.trim() : file.basename, path: file.path };
@@ -10950,7 +11765,7 @@ function renderReferenceLinks(app, parent, references, onNavigate) {
     });
   }
 }
-var ReferencesModal = class extends import_obsidian3.Modal {
+var ReferencesModal = class extends import_obsidian4.Modal {
   constructor(app, title, references) {
     super(app);
     this.title = title;
@@ -10968,13 +11783,13 @@ var ReferencesModal = class extends import_obsidian3.Modal {
 async function showReferences(app, collection, title) {
   const references = await findReferences(app, collection);
   if (!references.length) {
-    new import_obsidian3.Notice("\u6CA1\u6709\u6587\u6863\u5F15\u7528\u8FD9\u4E2A\u56FE\u96C6");
+    new import_obsidian4.Notice("\u6CA1\u6709\u6587\u6863\u5F15\u7528\u8FD9\u4E2A\u56FE\u96C6");
     return;
   }
   new ReferencesModal(app, title, references).open();
 }
 var sizeText = (bytes) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-var ConfirmTrashModal = class extends import_obsidian3.Modal {
+var ConfirmTrashModal = class extends import_obsidian4.Modal {
   constructor(app, title, collection, info, onConfirm) {
     super(app);
     this.title = title;
@@ -11067,23 +11882,27 @@ var DOC_HUB_HOVER_SOURCE = "flowdesk-doc-hub";
 var RECENT_CAP = 48;
 var REFRESH_DELAY = 300;
 var HOVER_DELAY = 700;
-var TABS = [["recent", "\u6700\u8FD1"], ["project", "\u6309\u9879\u76EE"], ["pinned", "\u5E38\u9A7B"]];
+var TABS = [["home", "\u77E5\u8BC6\u9996\u9875"], ["recent", "\u6700\u8FD1"], ["project", "\u6309\u9879\u76EE"], ["pinned", "\u5E38\u9A7B"], ["review", "\u5F85\u6838\u5BF9"]];
 async function openDocHub(workspace) {
   const existing = workspace.getLeavesOfType(DOC_HUB_VIEW_TYPE)[0];
   const leaf = existing != null ? existing : workspace.getLeaf("tab");
   if (!existing) await leaf.setViewState({ type: DOC_HUB_VIEW_TYPE, active: true });
   await workspace.revealLeaf(leaf);
 }
-var DocHubView = class extends import_obsidian4.ItemView {
-  constructor(leaf, host, atlasPreview) {
+var DocHubView = class extends import_obsidian5.ItemView {
+  constructor(leaf, host, atlasPreview, onRelations) {
     super(leaf);
     this.host = host;
     this.atlasPreview = atlasPreview;
+    this.onRelations = onRelations;
     this.docs = [];
     this.summaries = /* @__PURE__ */ new Map();
     this.filter = { kind: "all", query: "", showSuperseded: false };
     this.projectMenuOpen = false;
-    this.tab = "recent";
+    this.tab = "home";
+    this.warnings = /* @__PURE__ */ new Map();
+    this.loading = true;
+    this.unresolved = 0;
     this.showAllRecent = false;
     this.projectOpen = /* @__PURE__ */ new Map();
     this.generation = 0;
@@ -11098,7 +11917,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
     return DOC_HUB_VIEW_TYPE;
   }
   getDisplayText() {
-    return "\u6587\u6863\u4E2D\u5FC3";
+    return "\u77E5\u8BC6\u4E2D\u5FC3";
   }
   getIcon() {
     return "library";
@@ -11110,6 +11929,12 @@ var DocHubView = class extends import_obsidian4.ItemView {
       if (kindOfPath(path9) || path9.startsWith("Attachments/archify/")) this.scheduleReload();
     };
     this.registerEvent(this.app.metadataCache.on("changed", (file) => touch(file.path)));
+    this.registerEvent(this.app.metadataCache.on("resolved", () => {
+      if (this.unresolved) this.scheduleReload();
+    }));
+    this.registerEvent(this.app.metadataCache.on("resolve", (file) => {
+      if (kindOfPath(file.path)) this.scheduleReload();
+    }));
     this.registerEvent(this.app.vault.on("create", (file) => touch(file.path)));
     this.registerEvent(this.app.vault.on("delete", (file) => touch(file.path)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
@@ -11140,32 +11965,52 @@ var DocHubView = class extends import_obsidian4.ItemView {
       void this.reload();
     }, REFRESH_DELAY);
   }
-  /** 实时读取三个目录的顶层 *.md；摘要缺失时读正文，并按 mtime 缓存。 */
+  /** 实时读取三个目录及其子目录的 Markdown；摘要缺失时读正文，并按 mtime 缓存。 */
   async reload() {
     var _a;
     const generation = ++this.generation;
     const files = [];
+    const collect = (dir) => {
+      for (const child of dir.children) {
+        if (child.name.startsWith(".")) continue;
+        if (child instanceof import_obsidian5.TFolder) collect(child);
+        else if (child instanceof import_obsidian5.TFile && kindOfPath(child.path)) files.push(child);
+      }
+    };
     for (const folder of Object.keys(DOC_HUB_FOLDERS)) {
       const dir = this.app.vault.getAbstractFileByPath(folder);
-      if (dir instanceof import_obsidian4.TFolder) {
-        for (const child of dir.children) if (child instanceof import_obsidian4.TFile && child.extension === "md") files.push(child);
-      }
+      if (dir instanceof import_obsidian5.TFolder) collect(dir);
     }
     const docs = (await Promise.all(files.map((file) => this.toDoc(file)))).filter((doc) => !!doc);
+    let unresolved = files.length - docs.length;
     try {
-      docs.push(...(await this.atlasIndex.load(this.app)).map(buildAtlasDoc));
+      for (const collection of await this.atlasIndex.load(this.app)) {
+        const source = collection.documentPath && this.app.vault.getAbstractFileByPath(collection.documentPath);
+        const sourceMeta = source instanceof import_obsidian5.TFile ? fileMetadata(this.app, source) : void 0;
+        if (source instanceof import_obsidian5.TFile && !sourceMeta) {
+          unresolved++;
+          continue;
+        }
+        docs.push(buildAtlasDoc({ ...collection, sourceMeta }));
+      }
     } catch (error) {
-      new import_obsidian4.Notice(`\u56FE\u96C6\u8BFB\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian5.Notice(`\u56FE\u96C6\u8BFB\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
     const atlasPinned = new Set((_a = this.prefs.atlasPinned) != null ? _a : []);
     for (const doc of docs) if (doc.atlas) doc.pinned = atlasPinned.has(doc.atlas.collection);
     if (this.closed || generation !== this.generation) return;
+    this.warnings = reviewCandidates(docs, (doc) => {
+      const file = this.app.vault.getAbstractFileByPath(doc.path);
+      return file instanceof import_obsidian5.TFile ? knowledgeWarnings(this.app, file) : [];
+    });
+    this.unresolved = unresolved;
+    this.loading = false;
     this.docs = docs;
     this.renderAll();
   }
   async toDoc(file) {
-    var _a;
-    const meta = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
+    const meta = fileMetadata(this.app, file);
+    if (!meta) return null;
     let summary = typeof (meta == null ? void 0 : meta.summary) === "string" ? Array.from(meta.summary.trim()).slice(0, SUMMARY_LIMIT).join("") : "";
     if (!summary) {
       const cached = this.summaries.get(file.path);
@@ -11184,10 +12029,20 @@ var DocHubView = class extends import_obsidian4.ItemView {
     root.setAttr("tabindex", "-1");
     const head = root.createDiv({ cls: "fd-dochub-head" });
     const titles = head.createDiv();
-    titles.createEl("h1", { text: "\u6587\u6863\u4E2D\u5FC3" });
+    titles.createEl("h1", { text: "\u77E5\u8BC6\u4E2D\u5FC3" });
     const sub = titles.createDiv({ cls: "fd-dochub-sub" });
     const tools = head.createDiv({ cls: "fd-dochub-tools" });
-    const tabs = tools.createDiv({ cls: "fd-dochub-tabs", attr: { role: "tablist" } });
+    const navigation = root.createDiv({ cls: "fd-knowledge-nav" });
+    const tabs = navigation.createDiv({ cls: "fd-dochub-tabs", attr: { role: "tablist", "aria-label": "\u8D44\u6599\u89C6\u56FE" } });
+    if (this.onRelations) {
+      const graph = navigation.createEl("button", { cls: "fd-dochub-chip fd-knowledge-graph" });
+      (0, import_obsidian5.setIcon)(graph.createSpan(), "network");
+      graph.createSpan({ text: "\u5173\u7CFB\u56FE\u8C31" });
+      graph.addEventListener("click", () => {
+        var _a;
+        return (_a = this.onRelations) == null ? void 0 : _a.call(this);
+      });
+    }
     const searchBox = tools.createDiv({ cls: "fd-dochub-searchbox" });
     searchBox.createSpan({ cls: "fd-dochub-ticon fd-dochub-search-icon", attr: { "aria-hidden": "true" } });
     const search = searchBox.createEl("input", { cls: "fd-dochub-search", attr: { type: "search", placeholder: "\u641C\u7D22\u6807\u9898 / \u6458\u8981 / \u9879\u76EE / \u56FE\u96C6\u5185\u5BB9\u2026", "aria-label": "\u641C\u7D22\u6587\u6863", "aria-keyshortcuts": "/", spellcheck: "false" } });
@@ -11206,7 +12061,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
       this.renderBody();
       search.focus();
     });
-    const bar = tools.createDiv({ cls: "fd-dochub-toolbar", attr: { role: "toolbar", "aria-label": "\u6587\u6863\u4E2D\u5FC3\u5DE5\u5177" } });
+    const bar = tools.createDiv({ cls: "fd-dochub-toolbar", attr: { role: "toolbar", "aria-label": "\u77E5\u8BC6\u4E2D\u5FC3\u5DE5\u5177" } });
     const theme = bar.createEl("button", { cls: "fd-dochub-tbtn fd-dochub-theme", attr: { type: "button", title: "\u5207\u6362\u4E3B\u9898\uFF08T\uFF09", "aria-keyshortcuts": "T" } });
     theme.createSpan({ cls: "fd-dochub-ticon fd-dochub-theme-icon", attr: { "aria-hidden": "true" } });
     const wrap = bar.createDiv({ cls: "fd-dochub-preset-wrap" });
@@ -11271,10 +12126,18 @@ var DocHubView = class extends import_obsidian4.ItemView {
     root.focus();
   }
   act(action) {
+    var _a;
     if (action.type === "focus-search") this.els.search.focus();
     else if (action.type === "tab") {
       this.tab = action.tab;
+      if (this.tab === "home") {
+        this.filter = { kind: "all", query: "", showSuperseded: false };
+        this.els.search.value = "";
+        this.syncSearch();
+      }
       this.renderAll();
+      this.els.root.scrollTop = 0;
+      (_a = this.els.tabs.querySelector("[aria-selected=true]")) == null ? void 0 : _a.focus({ preventScroll: true });
     } else if (action.type === "theme") {
       this.prefs = { ...this.prefs, theme: toggleTheme(this.currentTheme()) };
       this.persistPrefs();
@@ -11300,7 +12163,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
   }
   persistPrefs() {
     this.syncChrome();
-    this.host.savePrefs(this.prefs).catch((error) => new import_obsidian4.Notice(`\u6587\u6863\u4E2D\u5FC3\u8BBE\u7F6E\u672A\u80FD\u4FDD\u5B58\uFF1A${error instanceof Error ? error.message : String(error)}`));
+    this.host.savePrefs(this.prefs).catch((error) => new import_obsidian5.Notice(`\u77E5\u8BC6\u4E2D\u5FC3\u8BBE\u7F6E\u672A\u80FD\u4FDD\u5B58\uFF1A${error instanceof Error ? error.message : String(error)}`));
   }
   renderAll() {
     this.syncChrome();
@@ -11309,11 +12172,11 @@ var DocHubView = class extends import_obsidian4.ItemView {
   /** 同步工具栏与根元素状态：生效明暗、风格、菜单选中项、全屏按钮。 */
   syncChrome() {
     const { root, theme, preset, presetName, menu, full } = this.els;
-    const dark = this.currentTheme() === "dark", fullscreen = root.ownerDocument.fullscreenElement === root;
-    root.setAttr("data-theme", dark ? "dark" : "light");
+    const dark2 = this.currentTheme() === "dark", fullscreen = root.ownerDocument.fullscreenElement === root;
+    root.setAttr("data-theme", dark2 ? "dark" : "light");
     root.setAttr("data-style", this.prefs.style);
-    theme.setAttr("aria-pressed", String(dark));
-    theme.setAttr("aria-label", `\u5207\u6362\u989C\u8272\u4E3B\u9898\uFF08\u5F53\u524D${dark ? "\u6DF1\u8272" : "\u6D45\u8272"}\uFF09`);
+    theme.setAttr("aria-pressed", String(dark2));
+    theme.setAttr("aria-label", `\u5207\u6362\u989C\u8272\u4E3B\u9898\uFF08\u5F53\u524D${dark2 ? "\u6DF1\u8272" : "\u6D45\u8272"}\uFF09`);
     presetName.setText(styleLabel(this.prefs.style));
     preset.setAttr("aria-label", `\u9009\u62E9\u89C6\u89C9\u98CE\u683C\uFF08\u5F53\u524D${styleLabel(this.prefs.style)}\uFF09`);
     menu.querySelectorAll("[data-style-id]").forEach((option) => option.setAttr("aria-checked", String(option.dataset.styleId === this.prefs.style)));
@@ -11422,7 +12285,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
     this.els.preset.setAttr("aria-expanded", "false");
     if (focusTrigger) this.els.preset.focus();
   }
-  /** 菜单内键盘：方向键 / Home / End 移动，Esc 关闭并回到触发按钮；这些键不再冒泡成文档中心的全局快捷键。 */
+  /** 菜单内键盘：方向键 / Home / End 移动，Esc 关闭并回到触发按钮；这些键不再冒泡成知识中心的全局快捷键。 */
   onMenuKey(event) {
     if (event.key === "Tab") {
       this.closeMenu(false);
@@ -11440,31 +12303,40 @@ var DocHubView = class extends import_obsidian4.ItemView {
       target.focus();
     }
   }
-  /** 全屏作用于文档中心根元素；失败只提示，不抛出。退出由再次触发或浏览器原生 Esc 完成。 */
+  /** 全屏作用于知识中心根元素；失败只提示，不抛出。退出由再次触发或浏览器原生 Esc 完成。 */
   async toggleFullscreen() {
     const doc = this.els.root.ownerDocument;
     try {
       if (doc.fullscreenElement === this.els.root) await doc.exitFullscreen();
       else await this.els.root.requestFullscreen();
     } catch (error) {
-      new import_obsidian4.Notice(`\u5168\u5C4F\u5207\u6362\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian5.Notice(`\u5168\u5C4F\u5207\u6362\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   renderBody() {
     const { sub, tabs, filters, list: list2 } = this.els, now = Date.now();
     const base = filterDocs(this.docs, { ...this.filter, project: void 0 });
     const projects = groupByProject(base);
-    if (this.filter.project && !projects.some((group) => group.name === this.filter.project)) this.filter.project = void 0;
+    if (this.filter.project && !projects.some((group) => group.name === this.filter.project)) {
+      projects.push({ name: this.filter.project, docs: [], latest: 0 });
+    }
     const visible = filterDocs(this.docs, this.filter), hidden = this.docs.filter(isHidden).length;
     const atlasCount = this.docs.filter((doc) => doc.atlas).length;
-    sub.setText(`${this.docs.length - atlasCount} \u4EFD\u6587\u6863 \xB7 ${atlasCount} \u4E2A\u56FE\u96C6 \xB7 Notes/Docs\u3001Plans\u3001Research\u3001Attachments/archify`);
+    const waiting = this.unresolved ? ` \xB7 ${this.unresolved} \u4EFD\u7B49\u5F85\u89E3\u6790` : "";
+    sub.setText(`${this.docs.length - atlasCount} \u4EFD\u6587\u6863${atlasCount ? " \xB7 " + atlasCount + " \u4E2A\u56FE\u96C6" : ""}${waiting}`);
     tabs.empty();
-    const counts = { recent: visible.length, project: groupByProject(visible).length, pinned: visible.filter((doc) => doc.pinned).length };
+    const pending = visible.filter((doc) => this.warnings.has(doc.path));
+    const counts = {
+      recent: visible.length,
+      project: this.filter.project ? Number(visible.length > 0) : projects.length,
+      pinned: visible.filter((doc) => doc.pinned).length,
+      review: pending.length
+    };
     for (const [id, label] of TABS) {
-      const button = tabs.createEl("button", { cls: `fd-dochub-tab${this.tab === id ? " is-on" : ""}`, attr: { role: "tab", "aria-selected": String(this.tab === id) } });
-      button.createSpan({ text: label });
-      button.createSpan({ cls: "fd-dochub-count", text: String(counts[id]) });
-      button.addEventListener("click", () => this.act({ type: "tab", tab: id }));
+      const button2 = tabs.createEl("button", { cls: `fd-dochub-tab${this.tab === id ? " is-on" : ""}`, attr: { role: "tab", "aria-selected": String(this.tab === id) } });
+      button2.createSpan({ text: label });
+      if (id !== "home") button2.createSpan({ cls: "fd-dochub-count", text: String(counts[id]) });
+      button2.addEventListener("click", () => this.act({ type: "tab", tab: id }));
     }
     filters.empty();
     const chip = (text3, on, click) => {
@@ -11480,15 +12352,130 @@ var DocHubView = class extends import_obsidian4.ItemView {
       this.renderBody();
     });
     this.renderProjectMenu(filters, projects, base.length);
+    chip("\u4EC5\u5171\u4EAB", !!this.filter.sharedOnly, () => {
+      this.filter.sharedOnly = !this.filter.sharedOnly;
+      this.renderBody();
+    });
+    if (this.filter.topic) chip(`#${this.filter.topic} \xD7`, true, () => {
+      this.filter.topic = void 0;
+      this.renderBody();
+    });
     filters.createSpan({ cls: "fd-dochub-spacer" });
     chip(`\u663E\u793A\u5DF2\u53D6\u4EE3/\u5F52\u6863\uFF08${hidden}\uFF09`, this.filter.showSuperseded, () => {
       this.filter.showSuperseded = !this.filter.showSuperseded;
       this.renderBody();
     });
     list2.empty();
-    if (this.tab === "recent") this.renderRecent(visible, now);
+    if (this.loading) {
+      this.empty("\u6B63\u5728\u8BFB\u53D6\u8D44\u6599\u2026");
+      return;
+    }
+    if (!this.docs.length && this.unresolved) {
+      this.empty("\u7B49\u5F85 Obsidian \u89E3\u6790\u6587\u6863\u5C5E\u6027\u2026");
+      return;
+    }
+    if (this.tab === "home") {
+      const { kind, query, project, sharedOnly, topic, showSuperseded } = this.filter;
+      if (kind !== "all" || query.trim() || project || sharedOnly || topic || showSuperseded) {
+        list2.createEl("h2", { cls: "fd-dochub-group", text: `\u7B5B\u9009\u7ED3\u679C \xB7 ${visible.length}` });
+        this.renderRecent(visible, now);
+      } else this.renderHome(visible, pending, now);
+    } else if (this.tab === "review") {
+      list2.createDiv({ cls: "fd-dochub-banner", text: "\u8BF7\u6253\u5F00\u539F\u6587\u548C\u5173\u8054\u8D44\u6599\u6838\u5BF9\u63D0\u793A\u3002\u5DF2\u56DE\u770B\u53EA\u8BB0\u5F55\u9605\u8BFB\u65E5\u671F\uFF0C\u4E0D\u4EE3\u8868\u4E8B\u5B9E\u4ECD\u7136\u6709\u6548\uFF0C\u4E5F\u4E0D\u4F1A\u6D88\u9664\u63D0\u793A\u3002\u8FD9\u91CC\u53EA\u5217\u5F53\u524D\u8D44\u6599\u3002" });
+      if (pending.length) this.renderGrid(pending.sort((a, b) => b.mtime - a.mtime), now, false);
+      else this.empty("\u5F53\u524D\u7B5B\u9009\u8303\u56F4\u5185\u6CA1\u6709\u5F85\u6838\u5BF9\u7684\u8D44\u6599");
+    } else if (this.tab === "recent") this.renderRecent(visible, now);
     else if (this.tab === "project") this.renderProjects(visible, now);
     else this.renderPinned(visible, now);
+  }
+  relationButton(parent, doc) {
+    if (!this.onRelations) return;
+    const button2 = parent.createEl("button", { cls: "fd-dochub-action", text: "\u67E5\u770B\u5173\u8054", attr: { "aria-label": `\u67E5\u770B\u5173\u8054 \xB7 ${doc.title}` } });
+    button2.addEventListener("click", () => {
+      var _a;
+      try {
+        (_a = this.onRelations) == null ? void 0 : _a.call(this, this.fileOf(doc));
+      } catch (error) {
+        new import_obsidian5.Notice(`\u65E0\u6CD5\u67E5\u770B\u5173\u8054\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  }
+  renderHome(docs, pending, now) {
+    const home = knowledgeHome(docs);
+    if (!home.recent.length) {
+      if (docs.length) this.renderRecent(docs, now);
+      else this.empty("\u8FD8\u6CA1\u6709\u53EF\u663E\u793A\u7684\u8D44\u6599\u3002\u53EF\u5F00\u542F\u201C\u663E\u793A\u5DF2\u53D6\u4EE3/\u5F52\u6863\u201D\u67E5\u627E\u5386\u53F2\u8D44\u6599\u3002");
+      return;
+    }
+    const root = this.els.list.createDiv({ cls: "fd-knowledge-home" });
+    const navigate = (tab, filter = {}) => {
+      Object.assign(this.filter, filter);
+      if (filter.project) this.projectOpen.set(filter.project, true);
+      this.act({ type: "tab", tab });
+    };
+    const section2 = (parent, heading2, link2, open2) => {
+      const block2 = parent.createEl("section", { cls: "fd-knowledge-section" });
+      const header = block2.createDiv({ cls: "fd-knowledge-heading" });
+      header.createEl("h2", { text: heading2 });
+      header.createEl("button", { cls: "fd-knowledge-link", text: link2 }).addEventListener("click", open2);
+      return block2;
+    };
+    const row = (parent, doc, detail, warning = false) => {
+      const line = parent.createDiv({ cls: "fd-knowledge-row" });
+      const link2 = line.createEl("button", { cls: "fd-knowledge-doc", attr: { title: doc.path } });
+      (0, import_obsidian5.setIcon)(link2.createSpan({ cls: `fd-knowledge-icon is-${doc.kind}` }), doc.pinned ? "pin" : "file-text");
+      const copy = link2.createSpan({ cls: "fd-knowledge-copy" });
+      copy.createEl("strong", { text: doc.title });
+      if (doc.status.toLowerCase() === "draft") detail = "\u8349\u7A3F \xB7 " + detail;
+      copy.createSpan({ cls: warning ? "fd-knowledge-warning" : "fd-knowledge-note", text: detail });
+      link2.addEventListener("click", (event) => this.openDoc(doc, event.ctrlKey || event.metaKey));
+      link2.addEventListener("mouseenter", (event) => this.scheduleHover(link2, doc, event));
+      link2.addEventListener("mouseleave", () => this.cancelHover());
+      this.relationButton(line, doc);
+    };
+    if (home.projects.length) {
+      const projects = section2(root, "\u9879\u76EE\u5165\u53E3", "\u5168\u90E8\u9879\u76EE", () => navigate("project"));
+      const cards = projects.createDiv({ cls: "fd-knowledge-projects" });
+      for (const group of home.projects) {
+        const card = cards.createEl("button", { cls: "fd-knowledge-project", attr: { title: group.name } });
+        (0, import_obsidian5.setIcon)(card.createSpan({ cls: "fd-knowledge-icon" }), "folder-open");
+        card.createEl("strong", { text: group.name });
+        const shared = group.docs.filter((doc) => doc.projects.length > 1).length;
+        card.createSpan({ cls: "fd-knowledge-note", text: `${group.docs.length} \u4EFD\u8D44\u6599 \xB7 ${shared} \u4EFD\u5171\u4EAB` });
+        card.addEventListener("click", () => navigate("project", { project: group.name }));
+      }
+    }
+    const columns = root.createDiv({ cls: "fd-knowledge-columns" });
+    const primary = columns.createDiv();
+    const secondary = columns.createDiv();
+    if (home.topics.length) {
+      const topics = section2(primary, "\u5E38\u7528\u4E3B\u9898", "\u5168\u90E8\u8D44\u6599", () => navigate("recent"));
+      const tags = topics.createDiv({ cls: "fd-knowledge-topics" });
+      for (const [topic, count] of home.topics) {
+        const button2 = tags.createEl("button", { cls: "fd-dochub-chip", text: `#${topic} \xB7 ${count}` });
+        button2.addEventListener("click", () => navigate("recent", { topic }));
+      }
+    }
+    const common = section2(primary, "\u5E38\u7528\u6587\u6863", "\u5E38\u9A7B", () => navigate("pinned"));
+    for (const doc of home.common) {
+      const basis = [doc.pinned ? "\u5DF2\u7F6E\u9876" : "", doc.projects.length > 1 ? "\u8DE8\u9879\u76EE\u5171\u4EAB" : "", ...doc.projects].filter(Boolean);
+      row(common, doc, basis.join(" \xB7 "));
+    }
+    if (!home.common.length) common.createDiv({ cls: "fd-knowledge-note", text: "\u5728\u6587\u6863\u5361\u7247\u4E0A\u70B9\u201C\u7F6E\u9876\u201D\uFF0C\u5373\u53EF\u5728\u8FD9\u91CC\u5FEB\u901F\u6253\u5F00\u3002" });
+    const recent = section2(primary, "\u6700\u8FD1\u53D8\u5316", "\u67E5\u770B\u5168\u90E8", () => navigate("recent"));
+    for (const doc of home.recent) row(recent, doc, [`${agoText(doc.mtime, now)}\u4FEE\u6539`, DOC_HUB_KIND_LABELS[doc.kind], ...doc.projects].join(" \xB7 "));
+    const review = section2(secondary, "\u5F85\u6838\u5BF9", `\u67E5\u770B ${pending.length} \u4EFD`, () => navigate("review"));
+    for (const doc of pending.slice(0, 3)) row(review, doc, this.warnings.get(doc.path)[0], true);
+    if (!pending.length) review.createDiv({ cls: "fd-knowledge-note", text: "\u5F53\u524D\u8D44\u6599\u6CA1\u6709\u6838\u5BF9\u63D0\u793A\u3002" });
+    if (home.shared) {
+      const shared = section2(secondary, "\u5171\u4EAB\u77E5\u8BC6", `\u67E5\u770B ${home.shared} \u4EFD`, () => navigate("recent", { sharedOnly: true }));
+      const links = shared.createDiv({ cls: "fd-knowledge-topics" });
+      for (const group of home.sharedProjects) {
+        const button2 = links.createEl("button", { cls: "fd-dochub-chip", text: `${group.name} \xB7 ${group.docs.length}` });
+        button2.addEventListener("click", () => navigate("project", { sharedOnly: true, project: group.name }));
+      }
+      shared.createDiv({ cls: "fd-knowledge-note", text: "\u5728\u201C\u6309\u9879\u76EE\u201D\u4E2D\u9009\u62E9\u201C\u4EC5\u5171\u4EAB\u201D\uFF0C\u67E5\u770B\u540C\u65F6\u5173\u8054\u591A\u4E2A\u9879\u76EE\u7684\u8D44\u6599\u3002" });
+    }
   }
   renderRecent(docs, now) {
     const groups = groupRecent(docs, now);
@@ -11508,7 +12495,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
     if (!docs.length) this.empty("\u6CA1\u6709\u5339\u914D\u7684\u6587\u6863");
   }
   renderProjects(docs, now) {
-    const groups = groupByProject(docs);
+    const groups = groupByProject(docs).filter((group) => !this.filter.project || group.name === this.filter.project);
     groups.forEach((group, index) => {
       var _a;
       const details = this.els.list.createEl("details", { cls: "fd-dochub-project" });
@@ -11518,6 +12505,17 @@ var DocHubView = class extends import_obsidian4.ItemView {
       summary.createSpan({ cls: "fd-dochub-project-name", text: group.name });
       summary.createSpan({ cls: "fd-dochub-count", text: `${group.docs.length} \u4EFD` });
       summary.createSpan({ cls: "fd-dochub-last", text: `\u6700\u8FD1 ${agoText(group.latest, now)}` });
+      const project = this.app.vault.getAbstractFileByPath("Notes/Projects/" + group.name + ".md");
+      if (this.onRelations && project instanceof import_obsidian5.TFile && project.basename === group.name) {
+        const links = details.createDiv({ cls: "fd-knowledge-project-links" });
+        links.createEl("button", { cls: "fd-knowledge-link", text: "\u67E5\u770B\u9879\u76EE\u5173\u8054" }).addEventListener("click", () => {
+          var _a2;
+          return (_a2 = this.onRelations) == null ? void 0 : _a2.call(this, project);
+        });
+        links.createEl("button", { cls: "fd-knowledge-link", text: "\u6253\u5F00\u9879\u76EE\u5361" }).addEventListener("click", () => {
+          void this.app.workspace.getLeaf("tab").openFile(project).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u9879\u76EE\u5361\u3002"));
+        });
+      }
       this.renderGrid(group.docs, now, false, details);
     });
     if (!groups.length) this.empty("\u6CA1\u6709\u5339\u914D\u7684\u6587\u6863");
@@ -11536,23 +12534,31 @@ var DocHubView = class extends import_obsidian4.ItemView {
     for (const doc of docs) this.renderCard(grid, doc, now, showFreshness);
   }
   renderCard(grid, doc, now, showFreshness) {
+    var _a;
     if (doc.atlas) {
       this.renderAtlasCard(grid, doc, now);
       return;
     }
     const marked = doc.pinned && !showFreshness;
     const card = grid.createDiv({ cls: `fd-dochub-card is-${doc.kind}${isHidden(doc) ? " is-dim" : ""}${marked ? " is-pinned" : ""}`, attr: { role: "link", tabindex: "0", title: doc.path } });
-    if (marked) (0, import_obsidian4.setIcon)(card.createDiv({ cls: "fd-dochub-pinbadge", attr: { "aria-label": "\u5DF2\u7F6E\u9876", title: "\u5DF2\u7F6E\u9876" } }), "pin");
+    if (marked) (0, import_obsidian5.setIcon)(card.createDiv({ cls: "fd-dochub-pinbadge", attr: { "aria-label": "\u5DF2\u7F6E\u9876", title: "\u5DF2\u7F6E\u9876" } }), "pin");
     card.createDiv({ cls: "fd-dochub-title", text: doc.title });
     card.createDiv({ cls: "fd-dochub-desc", text: doc.summary });
+    if (this.tab === "review") {
+      for (const reason of (_a = this.warnings.get(doc.path)) != null ? _a : []) card.createDiv({ cls: "fd-knowledge-warning", text: reason });
+      const date = doc.reviewedAt === null ? "\u5C1A\u672A\u56DE\u770B" : `\u4E0A\u6B21\u56DE\u770B ${formatLocalDate(new Date(doc.reviewedAt))}`;
+      card.createDiv({ cls: "fd-knowledge-note", text: date });
+    }
     const meta = card.createDiv({ cls: "fd-dochub-meta" });
     meta.createSpan({ cls: "fd-dochub-pill is-kind", text: DOC_HUB_KIND_LABELS[doc.kind] });
+    if (isHidden(doc)) meta.createSpan({ cls: "fd-dochub-pill", text: "\u5386\u53F2" });
     if (doc.status) meta.createSpan({ cls: `fd-dochub-pill is-status-${doc.status.toLowerCase().replace(/[^a-z-]/g, "")}`, text: doc.status });
     for (const name of doc.projects.slice(0, 2)) meta.createSpan({ cls: "fd-dochub-pill is-project", text: name });
     if (doc.projects.length > 2) meta.createSpan({ cls: "fd-dochub-pill", text: `+${doc.projects.length - 2}` });
     const badge = showFreshness ? reviewBadge(doc, now) : null;
     meta.createSpan({ cls: `fd-dochub-when${badge ? ` is-${badge.tone}` : ""}`, text: badge ? badge.text : agoText(doc.mtime, now) });
     const actions = card.createDiv({ cls: "fd-dochub-actions" });
+    this.relationButton(actions, doc);
     const pin = actions.createEl("button", { cls: `fd-dochub-action${doc.pinned ? " is-on" : ""}`, text: doc.pinned ? "\u53D6\u6D88\u7F6E\u9876" : "\u7F6E\u9876", attr: { "aria-pressed": String(doc.pinned) } });
     pin.addEventListener("click", () => void this.write(() => setPinned(this.processor, this.fileOf(doc), !doc.pinned), () => {
       doc.pinned = !doc.pinned;
@@ -11582,8 +12588,8 @@ var DocHubView = class extends import_obsidian4.ItemView {
     var _a;
     const atlas = doc.atlas;
     const entry2 = (_a = atlas.entryPath) != null ? _a : atlas.pages.length === 1 ? atlas.pages[0].path : null;
-    const card = grid.createDiv({ cls: `fd-dochub-card is-atlas${entry2 ? "" : " is-static"}${doc.pinned ? " is-pinned" : ""}`, attr: entry2 ? { role: "link", tabindex: "0", title: entry2 } : { title: doc.title } });
-    if (doc.pinned) (0, import_obsidian4.setIcon)(card.createDiv({ cls: "fd-dochub-pinbadge", attr: { "aria-label": "\u5DF2\u7F6E\u9876", title: "\u5DF2\u7F6E\u9876" } }), "pin");
+    const card = grid.createDiv({ cls: `fd-dochub-card is-atlas${isHidden(doc) ? " is-dim" : ""}${entry2 ? "" : " is-static"}${doc.pinned ? " is-pinned" : ""}`, attr: entry2 ? { role: "link", tabindex: "0", title: entry2 } : { title: doc.title } });
+    if (doc.pinned) (0, import_obsidian5.setIcon)(card.createDiv({ cls: "fd-dochub-pinbadge", attr: { "aria-label": "\u5DF2\u7F6E\u9876", title: "\u5DF2\u7F6E\u9876" } }), "pin");
     card.createDiv({ cls: "fd-dochub-title", text: doc.title });
     const query = this.filter.query.trim();
     const hits = query ? atlas.pages.filter((page) => pageMatches(page, query)) : [];
@@ -11597,7 +12603,8 @@ var DocHubView = class extends import_obsidian4.ItemView {
       });
     }
     const meta = card.createDiv({ cls: "fd-dochub-meta" });
-    if (entry2) (0, import_obsidian4.setIcon)(meta.createSpan({ cls: "fd-dochub-entrymark", attr: { "aria-label": "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875", title: "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875" } }), "layout-dashboard");
+    if (isHidden(doc)) meta.createSpan({ cls: "fd-dochub-pill", text: "\u5386\u53F2" });
+    if (entry2) (0, import_obsidian5.setIcon)(meta.createSpan({ cls: "fd-dochub-entrymark", attr: { "aria-label": "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875", title: "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875" } }), "layout-dashboard");
     meta.createSpan({ cls: "fd-dochub-pill is-kind", text: DOC_HUB_KIND_LABELS.atlas });
     for (const name of doc.projects.slice(0, 2)) meta.createSpan({ cls: "fd-dochub-pill is-project", text: name });
     meta.createSpan({ cls: "fd-dochub-pill", text: `${atlas.pages.length} \u9875` });
@@ -11606,7 +12613,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
     const refs = actions.createEl("button", { cls: "fd-dochub-action", text: "\u5173\u8054\u6587\u6863", attr: { type: "button", title: "\u54EA\u4E9B\u6587\u6863\u5F15\u7528\u4E86\u8FD9\u4E2A\u56FE\u96C6\uFF0C\u70B9\u51FB\u8DF3\u8F6C" } });
     refs.addEventListener("click", (event) => {
       event.stopPropagation();
-      void showReferences(this.app, atlas.collection, doc.title).catch((error) => new import_obsidian4.Notice(`\u8BFB\u53D6\u5173\u8054\u6587\u6863\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`));
+      void showReferences(this.app, atlas.collection, doc.title).catch((error) => new import_obsidian5.Notice(`\u8BFB\u53D6\u5173\u8054\u6587\u6863\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`));
     });
     const prompt = actions.createEl("button", { cls: "fd-dochub-action", text: "\u590D\u5236\u63D0\u793A\u8BCD", attr: { type: "button", title: "\u590D\u5236\u7ED9 agent \u7684\u63D0\u793A\u8BCD\uFF1A\u8BC4\u4F30\u5E76\u4F18\u5316\u8FD9\u4E2A\u56FE\u96C6\u7684\u7EC4\u7EC7\u65B9\u5F0F" } });
     prompt.addEventListener("click", (event) => {
@@ -11644,9 +12651,9 @@ var DocHubView = class extends import_obsidian4.ItemView {
     const atlas = doc.atlas;
     try {
       await navigator.clipboard.writeText(buildAtlasPrompt({ collection: atlas.collection, project: (_a = doc.projects[0]) != null ? _a : "\u672A\u5173\u8054\u9879\u76EE", title: doc.title, documentPath: atlas.documentPath, entryPath: atlas.entryPath, pages: atlas.pages }));
-      new import_obsidian4.Notice("\u63D0\u793A\u8BCD\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u7ED9 agent \u5373\u53EF");
+      new import_obsidian5.Notice("\u63D0\u793A\u8BCD\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u7ED9 agent \u5373\u53EF");
     } catch (error) {
-      new import_obsidian4.Notice(`\u590D\u5236\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian5.Notice(`\u590D\u5236\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   setAtlasPinned(collection, pinned) {
@@ -11665,10 +12672,10 @@ var DocHubView = class extends import_obsidian4.ItemView {
     try {
       if (!await confirmAndTrashCollection(this.app, atlas.collection, doc.title)) return;
       if ((_a = this.prefs.atlasPinned) == null ? void 0 : _a.includes(atlas.collection)) this.setAtlasPinned(atlas.collection, false);
-      new import_obsidian4.Notice(`\u5DF2\u79FB\u5230\u5E9F\u7EB8\u7BD3\uFF1A${doc.title}`);
+      new import_obsidian5.Notice(`\u5DF2\u79FB\u5230\u5E9F\u7EB8\u7BD3\uFF1A${doc.title}`);
       await this.reload();
     } catch (error) {
-      new import_obsidian4.Notice(`\u5220\u9664\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian5.Notice(`\u5220\u9664\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   /** 悬停预览防抖：停留满 HOVER_DELAY 才触发，划过不弹；同一时间只保留一个待触发。 */
@@ -11686,7 +12693,7 @@ var DocHubView = class extends import_obsidian4.ItemView {
   }
   fileOf(doc) {
     const file = this.app.vault.getAbstractFileByPath(doc.path);
-    if (!(file instanceof import_obsidian4.TFile)) throw new Error(`\u672A\u627E\u5230\u6587\u6863\uFF1A${doc.path}`);
+    if (!(file instanceof import_obsidian5.TFile)) throw new Error(`\u672A\u627E\u5230\u6587\u6863\uFF1A${doc.path}`);
     return file;
   }
   /** 写回只经 processFrontMatter；成功后乐观更新本地视图，随后 metadataCache 事件会按真实内容刷新。 */
@@ -11696,15 +12703,15 @@ var DocHubView = class extends import_obsidian4.ItemView {
       apply();
       this.renderBody();
     } catch (error) {
-      new import_obsidian4.Notice(`\u5199\u56DE\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian5.Notice(`\u5199\u56DE\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   openDoc(doc, newTab) {
     try {
       const leaf = selectContentLeaf(this.app.workspace, DOC_HUB_VIEW_TYPE, newTab);
-      void leaf.openFile(this.fileOf(doc)).then(() => this.app.workspace.setActiveLeaf(leaf, { focus: true }));
+      void leaf.openFile(this.fileOf(doc)).then(() => this.app.workspace.setActiveLeaf(leaf, { focus: true })).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
     } catch (error) {
-      new import_obsidian4.Notice(`\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian5.Notice(`\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
 };
@@ -11714,15 +12721,15 @@ init_define_WORKBENCH_RUNTIME();
 var import_promises2 = require("node:fs/promises");
 var import_node_path = require("node:path");
 var import_node_url = require("node:url");
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 var ATLAS_LINK = "a.internal-link[data-href]";
 var PREVIEW_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src about: data: blob:; base-uri 'none'; form-action 'none'";
 var COLLECTION_SCRIPT = /(<script>\s*)(const COLLECTION = [\s\S]*?)(<\/script>)/i;
 var COLLECTION_READER_BASE = /^[ \t]*const href = new URL\(view\.url, location\.href\)[^\r\n]*;\r?\n[ \t]*html = html\.replace\([^\r\n]*<base\b[^\r\n]*\);\r?\n/gm;
 function isAtlasFile(file) {
-  return file instanceof import_obsidian5.TFile && Boolean(collectionOf(file.path)) && !file.path.includes("\\") && !file.path.split("/").some((part) => !part || part === "." || part === "..");
+  return file instanceof import_obsidian6.TFile && Boolean(collectionOf(file.path)) && !file.path.includes("\\") && !file.path.split("/").some((part) => !part || part === "." || part === "..");
 }
-var AtlasPreviewModal = class extends import_obsidian5.Modal {
+var AtlasPreviewModal = class extends import_obsidian6.Modal {
   constructor(app, title, html, browserUrl, release) {
     super(app);
     this.title = title;
@@ -11742,7 +12749,7 @@ var AtlasPreviewModal = class extends import_obsidian5.Modal {
         const { shell } = window.require("electron");
         await shell.openExternal(this.browserUrl.href);
       } catch (e) {
-        new import_obsidian5.Notice("\u65E0\u6CD5\u7528\u9ED8\u8BA4\u6D4F\u89C8\u5668\u6253\u5F00\u56FE\u96C6");
+        new import_obsidian6.Notice("\u65E0\u6CD5\u7528\u9ED8\u8BA4\u6D4F\u89C8\u5668\u6253\u5F00\u56FE\u96C6");
       }
     });
     const frame = this.contentEl.createEl("iframe", {
@@ -11814,11 +12821,11 @@ var AtlasPreview = class {
     if (this.disposed || !sourceIsOpen()) return;
     const file = this.app.vault.getAbstractFileByPath(vaultPath);
     if (isAtlasFile(file)) await this.show(file, "", sourceIsOpen);
-    else new import_obsidian5.Notice("\u672A\u627E\u5230\u53EF\u9884\u89C8\u7684\u56FE\u96C6\u9875\u9762");
+    else new import_obsidian6.Notice("\u672A\u627E\u5230\u53EF\u9884\u89C8\u7684\u56FE\u96C6\u9875\u9762");
   }
   addMarkdownLinks(element, context) {
     if (this.disposed || !element.querySelector(ATLAS_LINK)) return;
-    const child = new import_obsidian5.MarkdownRenderChild(element);
+    const child = new import_obsidian6.MarkdownRenderChild(element);
     const sourceIsOpen = () => this.markdownChildren.has(child);
     const sourcePath = context.sourcePath;
     child.registerDomEvent(element, "click", (event) => {
@@ -11829,7 +12836,7 @@ var AtlasPreview = class {
       if (!link2 || !element.contains(link2)) return;
       const href = link2.getAttribute("data-href");
       if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return;
-      const { path: path9, subpath } = (0, import_obsidian5.parseLinktext)(href);
+      const { path: path9, subpath } = (0, import_obsidian6.parseLinktext)(href);
       if (!/\.html$/i.test(path9)) return;
       const file = this.app.metadataCache.getFirstLinkpathDest(path9, sourcePath);
       if (!isAtlasFile(file)) return;
@@ -11844,8 +12851,8 @@ var AtlasPreview = class {
   async show(file, subpath, sourceIsOpen) {
     var _a, _b;
     const adapter = this.app.vault.adapter;
-    if (!(adapter instanceof import_obsidian5.FileSystemAdapter)) {
-      new import_obsidian5.Notice("\u56FE\u96C6\u9884\u89C8\u9700\u8981\u684C\u9762\u7AEF\u672C\u5730\u5E93");
+    if (!(adapter instanceof import_obsidian6.FileSystemAdapter)) {
+      new import_obsidian6.Notice("\u56FE\u96C6\u9884\u89C8\u9700\u8981\u684C\u9762\u7AEF\u672C\u5730\u5E93");
       return;
     }
     (_a = this.loading) == null ? void 0 : _a.abort();
@@ -11860,7 +12867,7 @@ var AtlasPreview = class {
       if (!isCurrent()) return;
       const actualVaultPath = (0, import_node_path.relative)(root, resource).split(import_node_path.sep).join("/");
       if (!collectionOf(actualVaultPath) || file.path !== vaultPath) {
-        new import_obsidian5.Notice("\u56FE\u96C6\u9884\u89C8\u9700\u8981\u5E93\u5185\u7684\u56FE\u96C6\u6587\u4EF6");
+        new import_obsidian6.Notice("\u56FE\u96C6\u9884\u89C8\u9700\u8981\u5E93\u5185\u7684\u56FE\u96C6\u6587\u4EF6");
         return;
       }
       const html = await (0, import_promises2.readFile)(resource, { encoding: "utf8", signal: request.signal });
@@ -11874,7 +12881,7 @@ var AtlasPreview = class {
       this.modal = modal;
       modal.open();
     } catch (e) {
-      if (isCurrent()) new import_obsidian5.Notice("\u65E0\u6CD5\u6253\u5F00\u672C\u5730\u56FE\u96C6\u9884\u89C8");
+      if (isCurrent()) new import_obsidian6.Notice("\u65E0\u6CD5\u6253\u5F00\u672C\u5730\u56FE\u96C6\u9884\u89C8");
     } finally {
       if (this.loading === request) this.loading = null;
     }
@@ -12241,30 +13248,30 @@ var WorkbenchService = class {
 
 // src/web-workbench-settings.ts
 init_define_WORKBENCH_RUNTIME();
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 function addWorkbenchSettings(container, actions) {
   const { settings, service, save, open: open2 } = actions;
-  new import_obsidian6.Setting(container).setName("Web \u5DE5\u4F5C\u53F0").setHeading();
-  const controls = new import_obsidian6.Setting(container).setName("\u670D\u52A1\u72B6\u6001").setDesc("\u4FEE\u6539 TaskNotes \u8FDE\u63A5\u8BBE\u7F6E\u540E\uFF0C\u91CD\u542F\u5DE5\u4F5C\u53F0\u751F\u6548\u3002");
+  new import_obsidian7.Setting(container).setName("Web \u5DE5\u4F5C\u53F0").setHeading();
+  const controls = new import_obsidian7.Setting(container).setName("\u670D\u52A1\u72B6\u6001").setDesc("\u4FEE\u6539 TaskNotes \u8FDE\u63A5\u8BBE\u7F6E\u540E\uFF0C\u91CD\u542F\u5DE5\u4F5C\u53F0\u751F\u6548\u3002");
   const statusText = controls.descEl.createDiv({ attr: { role: "status" } });
   const endpoints = controls.descEl.createDiv();
   let start;
   let stop;
   let restart;
   let browser;
-  controls.addButton((button) => {
-    start = button.setButtonText("\u542F\u52A8").onClick(() => service.start());
+  controls.addButton((button2) => {
+    start = button2.setButtonText("\u542F\u52A8").onClick(() => service.start());
   });
-  controls.addButton((button) => {
-    stop = button.setButtonText("\u505C\u6B62").onClick(() => service.stop());
+  controls.addButton((button2) => {
+    stop = button2.setButtonText("\u505C\u6B62").onClick(() => service.stop());
   });
-  controls.addButton((button) => {
-    restart = button.setButtonText("\u91CD\u542F").onClick(() => service.restart());
+  controls.addButton((button2) => {
+    restart = button2.setButtonText("\u91CD\u542F").onClick(() => service.restart());
   });
-  controls.addButton((button) => {
-    browser = button.setButtonText("\u5728\u6D4F\u89C8\u5668\u6253\u5F00").onClick(open2);
+  controls.addButton((button2) => {
+    browser = button2.setButtonText("\u5728\u6D4F\u89C8\u5668\u6253\u5F00").onClick(open2);
   });
-  const portRow = new import_obsidian6.Setting(container).setName("\u7AEF\u53E3").setDesc("\u672C\u673A\u548C\u5C40\u57DF\u7F51\u5171\u7528\u540C\u4E00\u4E2A\u7AEF\u53E3\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002");
+  const portRow = new import_obsidian7.Setting(container).setName("\u7AEF\u53E3").setDesc("\u672C\u673A\u548C\u5C40\u57DF\u7F51\u5171\u7528\u540C\u4E00\u4E2A\u7AEF\u53E3\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002");
   const portStatus = portRow.descEl.createDiv({ attr: { role: "status" } });
   portRow.addText((text3) => {
     text3.setValue(String(settings.port));
@@ -12283,9 +13290,9 @@ function addWorkbenchSettings(container, actions) {
       }
     });
   });
-  new import_obsidian6.Setting(container).setName("\u5C40\u57DF\u7F51\u8BBF\u95EE").setDesc("\u5F00\u542F\u65F6\u76D1\u542C\u6240\u6709 IPv4 \u7F51\u5361\u3002\u540C\u7F51\u6BB5\u8BBE\u5907\u53EF\u901A\u8FC7\u5F53\u524D\u7F51\u5361\u5730\u5740\u8BBF\u95EE\u5DE5\u4F5C\u53F0\u3002\u5173\u95ED\u65F6\u4EC5\u672C\u673A\u53EF\u8BBF\u95EE\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002").addToggle((toggle) => toggle.setValue(Boolean(settings.lanHost)).onChange((enabled) => save({ lanHost: enabled ? WORKBENCH_LAN_BIND_HOST : "" })));
-  new import_obsidian6.Setting(container).setName("\u4F5C\u8005\u914D\u5BF9").setDesc("\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u9700\u5148\u914D\u5BF9\u624D\u80FD\u4F7F\u7528\u4F5C\u8005\u64CD\u4F5C\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002").addToggle((toggle) => toggle.setValue(settings.requirePairing).onChange((requirePairing) => save({ requirePairing })));
-  const pairingKeyRow = new import_obsidian6.Setting(container).setName("\u914D\u5BF9\u5BC6\u94A5").setDesc("\u4F5C\u8005\u914D\u5BF9\u65F6\u8F93\u5165\u6B64\u5BC6\u94A5\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002");
+  new import_obsidian7.Setting(container).setName("\u5C40\u57DF\u7F51\u8BBF\u95EE").setDesc("\u5F00\u542F\u65F6\u76D1\u542C\u6240\u6709 IPv4 \u7F51\u5361\u3002\u540C\u7F51\u6BB5\u8BBE\u5907\u53EF\u901A\u8FC7\u5F53\u524D\u7F51\u5361\u5730\u5740\u8BBF\u95EE\u5DE5\u4F5C\u53F0\u3002\u5173\u95ED\u65F6\u4EC5\u672C\u673A\u53EF\u8BBF\u95EE\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002").addToggle((toggle) => toggle.setValue(Boolean(settings.lanHost)).onChange((enabled) => save({ lanHost: enabled ? WORKBENCH_LAN_BIND_HOST : "" })));
+  new import_obsidian7.Setting(container).setName("\u4F5C\u8005\u914D\u5BF9").setDesc("\u5F00\u542F\u540E\uFF0C\u6D4F\u89C8\u5668\u9700\u5148\u914D\u5BF9\u624D\u80FD\u4F7F\u7528\u4F5C\u8005\u64CD\u4F5C\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002").addToggle((toggle) => toggle.setValue(settings.requirePairing).onChange((requirePairing) => save({ requirePairing })));
+  const pairingKeyRow = new import_obsidian7.Setting(container).setName("\u914D\u5BF9\u5BC6\u94A5").setDesc("\u4F5C\u8005\u914D\u5BF9\u65F6\u8F93\u5165\u6B64\u5BC6\u94A5\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002");
   const pairingKeyStatus = pairingKeyRow.descEl.createDiv({ attr: { role: "status" } });
   pairingKeyRow.addText((text3) => {
     text3.inputEl.type = "password";
@@ -12309,8 +13316,8 @@ function addWorkbenchSettings(container, actions) {
       }
     });
   });
-  new import_obsidian6.Setting(container).setName("Node.js \u8DEF\u5F84").setDesc("\u9700\u8981 Node.js 22 \u6216\u4EE5\u4E0A\u3002\u7559\u7A7A\u65F6\u4ECE PATH \u67E5\u627E\uFF0C\u4E5F\u53EF\u586B\u5199\u53EF\u6267\u884C\u6587\u4EF6\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002").addText((text3) => text3.setPlaceholder("\u81EA\u52A8\u67E5\u627E").setValue(settings.nodePath).onChange((nodePath) => save({ nodePath: nodePath.trim() })));
-  new import_obsidian6.Setting(container).setName("\u968F\u63D2\u4EF6\u542F\u52A8").setDesc("\u52A0\u8F7D Dashboard \u65F6\u81EA\u52A8\u542F\u52A8 Web \u5DE5\u4F5C\u53F0\u3002").addToggle((toggle) => toggle.setValue(settings.autoStart).onChange((autoStart) => save({ autoStart })));
+  new import_obsidian7.Setting(container).setName("Node.js \u8DEF\u5F84").setDesc("\u9700\u8981 Node.js 22 \u6216\u4EE5\u4E0A\u3002\u7559\u7A7A\u65F6\u4ECE PATH \u67E5\u627E\uFF0C\u4E5F\u53EF\u586B\u5199\u53EF\u6267\u884C\u6587\u4EF6\u7684\u7EDD\u5BF9\u8DEF\u5F84\u3002\u4FEE\u6539\u540E\u91CD\u542F\u751F\u6548\u3002").addText((text3) => text3.setPlaceholder("\u81EA\u52A8\u67E5\u627E").setValue(settings.nodePath).onChange((nodePath) => save({ nodePath: nodePath.trim() })));
+  new import_obsidian7.Setting(container).setName("\u968F\u63D2\u4EF6\u542F\u52A8").setDesc("\u52A0\u8F7D Dashboard \u65F6\u81EA\u52A8\u542F\u52A8 Web \u5DE5\u4F5C\u53F0\u3002").addToggle((toggle) => toggle.setValue(settings.autoStart).onChange((autoStart) => save({ autoStart })));
   const renderEndpoints = () => {
     endpoints.empty();
     const state = service.status;
@@ -12375,7 +13382,7 @@ var DEFAULT_SETTINGS = {
   tasknotesEnv: "{}",
   workbench: normalizeWorkbenchSettings(void 0)
 };
-var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
+var FlowDeskDashboardPlugin = class extends import_obsidian8.Plugin {
   constructor() {
     super(...arguments);
     this.coreResolution = null;
@@ -12432,7 +13439,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
   }
   dashboardFile(resourcePath) {
     const file = this.app.vault.getAbstractFileByPath(resourcePath);
-    return file instanceof import_obsidian7.TFile && (this.isTaskFile(file) || ["work-case", "session"].includes(this.workCaseType(file))) ? file : null;
+    return file instanceof import_obsidian8.TFile && (this.isTaskFile(file) || ["work-case", "session"].includes(this.workCaseType(file))) ? file : null;
   }
   mainDashboardTarget() {
     const active = this.app.workspace.getActiveViewOfType(FlowDeskDashboardView);
@@ -12447,7 +13454,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     var _a;
     const file = this.mainDashboardTarget();
     if (!file) {
-      new import_obsidian7.Notice("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A TaskNotes \u4EFB\u52A1\u6216 Work Case\u3002");
+      new import_obsidian8.Notice("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A TaskNotes \u4EFB\u52A1\u6216 Work Case\u3002");
       return;
     }
     const pending = this.openingMainDashboards.get(file.path);
@@ -12466,7 +13473,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
       if (!(leaf.view instanceof FlowDeskDashboardView) || !leaf.view.readyForResource(file.path)) throw new Error(`Task/Case \u8BFB\u53D6\u672A\u5B8C\u6210\uFF1A${file.path}`);
     })).then(() => {
     }, (error) => {
-      new import_obsidian7.Notice(`\u672A\u80FD\u6253\u5F00\u4E3B\u533A\u57DF Dashboard\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian8.Notice(`\u672A\u80FD\u6253\u5F00\u4E3B\u533A\u57DF Dashboard\uFF1A${error instanceof Error ? error.message : String(error)}`);
     });
     this.openingMainDashboards.set(file.path, opening);
     try {
@@ -12487,13 +13494,22 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
       if (outcome.kind !== "accepted") throw new Error(outcome.message);
     } }));
     const atlasPreview = this.atlasPreview = new AtlasPreview(this.app);
-    this.registerView(DOC_HUB_VIEW_TYPE, (leaf) => new DocHubView(leaf, { prefs: () => this.settings.docHub, savePrefs: (prefs) => this.saveDocHubPrefs(prefs) }, atlasPreview));
+    this.registerView(RELATIONS_VIEW, (leaf) => new KnowledgeRelationsView(leaf));
+    this.registerView(DOC_HUB_VIEW_TYPE, (leaf) => new DocHubView(leaf, {
+      prefs: () => this.settings.docHub,
+      savePrefs: (prefs) => this.saveDocHubPrefs(prefs)
+    }, atlasPreview, (file) => {
+      var _a2;
+      return void openKnowledgeRelations(this.app, (_a2 = file == null ? void 0 : file.path) != null ? _a2 : null);
+    }));
     this.registerMarkdownPostProcessor((element, context) => atlasPreview.addMarkdownLinks(element, context));
     (_a = this.registerHoverLinkSource) == null ? void 0 : _a.call(this, DOC_HUB_HOVER_SOURCE, { display: "\u6587\u6863\u4E2D\u5FC3", defaultMod: false });
     this.addRibbonIcon("layout-dashboard", "FlowDesk Dashboard", () => {
       void this.refreshDashboard();
     });
     this.addCommand({ id: "open-doc-hub", name: "\u6253\u5F00\u6587\u6863\u4E2D\u5FC3", callback: () => void openDocHub(this.app.workspace) });
+    this.addCommand({ id: "open-knowledge-relations", name: "\u6253\u5F00\u77E5\u8BC6\u5173\u8054", callback: () => void openCurrentRelations(this.app) });
+    this.addCommand({ id: "open-knowledge-hub", name: "\u6253\u5F00\u77E5\u8BC6\u4E2D\u5FC3", callback: () => void openDocHub(this.app.workspace) });
     this.addCommand({ id: "open-dashboard-in-main", name: "\u5728\u4E3B\u533A\u57DF\u6253\u5F00 Dashboard", callback: () => this.openDashboardInMain() });
     this.addCommand({ id: "start-web-workbench", name: "\u542F\u52A8 Web \u5DE5\u4F5C\u53F0", callback: () => this.runWorkbenchCommand("start") });
     this.addCommand({ id: "stop-web-workbench", name: "\u505C\u6B62 Web \u5DE5\u4F5C\u53F0", callback: () => this.runWorkbenchCommand("stop") });
@@ -12507,7 +13523,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
         const canRun = this.isTaskFile(file) || ["work-case", "session"].includes(this.workCaseType(file));
         if (checking) return canRun;
         if (!file || !canRun) {
-          new import_obsidian7.Notice("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A TaskNotes \u4EFB\u52A1\u6216 Work Case\u3002");
+          new import_obsidian8.Notice("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A TaskNotes \u4EFB\u52A1\u6216 Work Case\u3002");
           return false;
         }
         void this.refreshDashboard();
@@ -12517,7 +13533,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     this.registerEvent(
       this.app.workspace.on("file-open", (file) => {
         var _a2;
-        if (!file && (this.openingRepository || this.openingMainDashboards.size || this.app.workspace.getActiveViewOfType(FlowDeskDashboardView) || this.app.workspace.getActiveViewOfType(RepositoryReaderView))) return;
+        if (!file && (this.openingRepository || this.openingMainDashboards.size || this.app.workspace.getActiveViewOfType(FlowDeskDashboardView) || this.app.workspace.getActiveViewOfType(RepositoryReaderView) || this.app.workspace.getActiveViewOfType(KnowledgeRelationsView) || this.app.workspace.getActiveViewOfType(DocHubView))) return;
         void ((_a2 = this.getSidebarDashboardView()) == null ? void 0 : _a2.syncToActiveFile(file));
       })
     );
@@ -12532,7 +13548,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
       })
     );
     const refreshOnChange = (file) => {
-      if (file instanceof import_obsidian7.TFile) {
+      if (file instanceof import_obsidian8.TFile) {
         for (const view of this.getDashboardViews()) if (view.observesFile(file.path)) view.scheduleRefresh();
       }
     };
@@ -12540,7 +13556,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     this.registerEvent(this.app.vault.on("create", refreshOnChange));
     this.registerEvent(this.app.vault.on("delete", refreshOnChange));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      if (file instanceof import_obsidian7.TFile) {
+      if (file instanceof import_obsidian8.TFile) {
         for (const view of this.getDashboardViews()) if (view.observesFile(file.path) || view.observesFile(oldPath)) view.scheduleRefresh();
       }
     }));
@@ -12556,24 +13572,25 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     this.app.workspace.detachLeavesOfType(FLOWDESK_DASHBOARD_VIEW_TYPE);
     this.app.workspace.detachLeavesOfType(FLOWDESK_REPOSITORY_VIEW_TYPE);
     this.app.workspace.detachLeavesOfType(DOC_HUB_VIEW_TYPE);
+    this.app.workspace.detachLeavesOfType(RELATIONS_VIEW);
     await stopWorkbench;
   }
   async runWorkbenchCommand(action, notifySuccess = true) {
     await this.workbench[action]();
     const status = this.workbench.status;
-    if (status.kind === "error") new import_obsidian7.Notice(status.message);
-    else if (notifySuccess && status.kind === "running") new import_obsidian7.Notice(`Web \u5DE5\u4F5C\u53F0\u8FD0\u884C\u4E8E http://127.0.0.1:${status.port}/`);
-    else if (notifySuccess && action === "stop" && status.kind === "stopped") new import_obsidian7.Notice("Web \u5DE5\u4F5C\u53F0\u5DF2\u505C\u6B62\u3002");
+    if (status.kind === "error") new import_obsidian8.Notice(status.message);
+    else if (notifySuccess && status.kind === "running") new import_obsidian8.Notice(`Web \u5DE5\u4F5C\u53F0\u8FD0\u884C\u4E8E http://127.0.0.1:${status.port}/`);
+    else if (notifySuccess && action === "stop" && status.kind === "stopped") new import_obsidian8.Notice("Web \u5DE5\u4F5C\u53F0\u5DF2\u505C\u6B62\u3002");
   }
   async openWorkbench() {
     const notice = await this.workbenchUpdateNotice();
     if (notice) {
-      new import_obsidian7.Notice(notice);
+      new import_obsidian8.Notice(notice);
       return;
     }
     const status = this.workbench.status;
     if (status.kind !== "running") {
-      new import_obsidian7.Notice(status.kind === "error" ? status.message : "\u8BF7\u5148\u542F\u52A8 Web \u5DE5\u4F5C\u53F0\u3002\u82E5\u65E7\u7248\u4ECD\u5728\u8FD0\u884C\uFF0C\u8BF7\u5148\u4ECE\u539F\u5165\u53E3\u505C\u6B62\u5B83\u3002");
+      new import_obsidian8.Notice(status.kind === "error" ? status.message : "\u8BF7\u5148\u542F\u52A8 Web \u5DE5\u4F5C\u53F0\u3002\u82E5\u65E7\u7248\u4ECD\u5728\u8FD0\u884C\uFF0C\u8BF7\u5148\u4ECE\u539F\u5165\u53E3\u505C\u6B62\u5B83\u3002");
       return;
     }
     window.open(`http://127.0.0.1:${status.port}/`, "_blank", "noopener,noreferrer");
@@ -12598,7 +13615,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
       await this.activateWorkCaseDashboard(file);
       return;
     }
-    new import_obsidian7.Notice("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A TaskNotes \u4EFB\u52A1\u6216 Work Case\u3002");
+    new import_obsidian8.Notice("\u8BF7\u5148\u6253\u5F00\u4E00\u4E2A TaskNotes \u4EFB\u52A1\u6216 Work Case\u3002");
   }
   async activateDashboard(taskPath) {
     var _a;
@@ -12733,7 +13750,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
   }
   async loadCaseContent(casePath, signal) {
     const file = this.app.vault.getAbstractFileByPath(casePath);
-    if (!(file instanceof import_obsidian7.TFile) || file.path !== casePath) throw new Error("\u672A\u627E\u5230\u51C6\u786ECase\u539F\u6587");
+    if (!(file instanceof import_obsidian8.TFile) || file.path !== casePath) throw new Error("\u672A\u627E\u5230\u51C6\u786ECase\u539F\u6587");
     const details = await this.app.vault.cachedRead(file);
     if (signal.aborted) throw new Error("Case\u539F\u6587\u8BF7\u6C42\u5DF2\u53D6\u6D88");
     return createCaseContent(casePath, details, (/* @__PURE__ */ new Date()).toISOString());
@@ -12821,7 +13838,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian7.Plugin {
     return path8.resolve(basePath);
   }
 };
-var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
+var FlowDeskDashboardView = class extends import_obsidian8.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -12887,7 +13904,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
         this.displayResourceModal(new DashboardContentModal(this.app, title, render));
       },
       editCase: (casePath, event) => this.openCaseProperties(casePath, event),
-      icon: import_obsidian7.setIcon
+      icon: import_obsidian8.setIcon
     });
     this.shell = new ViewShellController([this.taskAdapter, this.caseAdapter]);
     for (const name of ["pointerdown", "keydown", "wheel"]) this.contentEl.addEventListener(name, this.onReadingInteraction);
@@ -12999,7 +14016,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     }
     if (typeof state.resourcePath !== "string" || !state.resourcePath) return;
     const file = this.app.vault.getAbstractFileByPath(state.resourcePath);
-    if (!(file instanceof import_obsidian7.TFile) || file.path !== state.resourcePath || !(this.plugin.isTaskFile(file) || ["work-case", "session"].includes(this.plugin.workCaseType(file)))) throw new Error("\u539F Task/Case \u5DF2\u65E0\u6CD5\u786E\u8BA4\uFF0C\u4FDD\u7559\u539F\u9605\u8BFB\u4F4D\u7F6E\u3002");
+    if (!(file instanceof import_obsidian8.TFile) || file.path !== state.resourcePath || !(this.plugin.isTaskFile(file) || ["work-case", "session"].includes(this.plugin.workCaseType(file)))) throw new Error("\u539F Task/Case \u5DF2\u65E0\u6CD5\u786E\u8BA4\uFF0C\u4FDD\u7559\u539F\u9605\u8BFB\u4F4D\u7F6E\u3002");
     await this.syncToActiveFile(file);
     if (this.shell.context.kind === "task" && !((_a = this.taskAdapter.getRenderState()) == null ? void 0 : _a.snapshot)) throw new Error("\u4EFB\u52A1\u8BFB\u53D6\u5931\u8D25\uFF0C\u4FDD\u7559\u539F Dashboard\u3002");
     if (this.shell.context.kind === this.caseAdapter.kind && !((_b = this.caseAdapter.getRenderState()) == null ? void 0 : _b.model)) throw new Error("\u6848\u5377\u8BFB\u53D6\u5931\u8D25\uFF0C\u4FDD\u7559\u539F Dashboard\u3002");
@@ -13120,7 +14137,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     this.readingState.capture(this.renderedResource, container, { position: this.positionRestored || interaction !== this.lastRenderInteraction });
     this.clearRenderLifetime();
     this.renderController = new AbortController();
-    this.markdownScope = this.addChild(new import_obsidian7.Component());
+    this.markdownScope = this.addChild(new import_obsidian8.Component());
     this.positionRestored = false;
     this.lastRenderInteraction = interaction;
     const nextResource = "resourcePath" in this.shell.context ? `${this.shell.context.kind}:${this.shell.context.resourcePath}` : "";
@@ -13333,13 +14350,13 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
       cls: "flowdesk-toolbar-button",
       attr: { "aria-label": "\u590D\u5236 CLI", title: "\u590D\u5236 CLI" }
     });
-    (0, import_obsidian7.setIcon)(copy, "copy");
+    (0, import_obsidian8.setIcon)(copy, "copy");
     copy.addEventListener("click", async () => {
       try {
         await this.plugin.copyDashboardCommand(taskPath);
-        new import_obsidian7.Notice("CLI \u547D\u4EE4\u5DF2\u590D\u5236");
+        new import_obsidian8.Notice("CLI \u547D\u4EE4\u5DF2\u590D\u5236");
       } catch (error) {
-        new import_obsidian7.Notice(`\u65E0\u6CD5\u590D\u5236 CLI \u547D\u4EE4\uFF1A${String(error)}`);
+        new import_obsidian8.Notice(`\u65E0\u6CD5\u590D\u5236 CLI \u547D\u4EE4\uFF1A${String(error)}`);
       }
     });
     const refresh = toolbar.createEl("button", {
@@ -13349,7 +14366,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
         title: this.loading ? "\u5237\u65B0\u4E2D" : "\u5237\u65B0"
       }
     });
-    (0, import_obsidian7.setIcon)(refresh, "refresh-cw");
+    (0, import_obsidian8.setIcon)(refresh, "refresh-cw");
     refresh.disabled = this.loading;
     refresh.addEventListener("click", () => void this.refreshCurrentTask());
   }
@@ -13363,7 +14380,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     card.createDiv({ cls: "flowdesk-subline", text: `\u5F53\u524D\u6587\u4EF6\uFF1A${context.activePath}` });
     if (context.previousTaskPath) {
       const file = this.app.vault.getAbstractFileByPath(context.previousTaskPath);
-      const available = file instanceof import_obsidian7.TFile && (this.plugin.isTaskFile(file) || ["work-case", "session"].includes(this.plugin.workCaseType(file)));
+      const available = file instanceof import_obsidian8.TFile && (this.plugin.isTaskFile(file) || ["work-case", "session"].includes(this.plugin.workCaseType(file)));
       const back = card.createEl("button", { cls: "flowdesk-return-resource", text: "\u2190 \u8FD4\u56DE\u5DE5\u4F5C\u770B\u677F", attr: { title: "\u56DE\u5230\u521A\u624D\u67E5\u770B\u7684\u4EFB\u52A1\u6216Case" } });
       back.disabled = !available;
       back.addEventListener("click", (event) => {
@@ -13435,9 +14452,9 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
   async copyDiagnostic(input) {
     try {
       await navigator.clipboard.writeText(formatDiagnosticClipboard(input));
-      new import_obsidian7.Notice("\u95EE\u9898\u5DF2\u590D\u5236");
+      new import_obsidian8.Notice("\u95EE\u9898\u5DF2\u590D\u5236");
     } catch (error) {
-      new import_obsidian7.Notice(`\u65E0\u6CD5\u590D\u5236\u95EE\u9898\uFF1A${String(error)}`);
+      new import_obsidian8.Notice(`\u65E0\u6CD5\u590D\u5236\u95EE\u9898\uFF1A${String(error)}`);
     }
   }
   async openDiagnosticLocation(diagnostic, event) {
@@ -13457,7 +14474,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
       await this.navigationLeaf("current", event).openFile(file);
       return true;
     } catch (error) {
-      if (!signal.aborted) new import_obsidian7.Notice(`\u65E0\u6CD5\u6253\u5F00\u51C6\u786E\u539F\u6587\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      if (!signal.aborted) new import_obsidian8.Notice(`\u65E0\u6CD5\u6253\u5F00\u51C6\u786E\u539F\u6587\uFF1A${error instanceof Error ? error.message : String(error)}`);
       return false;
     } finally {
       if (this.navigationOpening === opening) this.navigationOpening = null;
@@ -13469,7 +14486,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
   async openSnapshotSource(taskPath, source, sourceKind = "\u6765\u6E90", text3 = "", event) {
     var _a, _b;
     if (!taskPath) {
-      new import_obsidian7.Notice("producer\u672A\u63D0\u4F9B\u51C6\u786ETask ID");
+      new import_obsidian8.Notice("producer\u672A\u63D0\u4F9B\u51C6\u786ETask ID");
       return;
     }
     if (!source) {
@@ -13478,8 +14495,8 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     }
     const request = this.beginNavigation();
     const file = this.app.vault.getAbstractFileByPath(taskPath);
-    if (!(file instanceof import_obsidian7.TFile) || file.path !== taskPath) {
-      new import_obsidian7.Notice(`\u672A\u627E\u5230\u4EFB\u52A1\u6587\u4EF6\uFF1A${taskPath}`);
+    if (!(file instanceof import_obsidian8.TFile) || file.path !== taskPath) {
+      new import_obsidian8.Notice(`\u672A\u627E\u5230\u4EFB\u52A1\u6587\u4EF6\uFF1A${taskPath}`);
       return;
     }
     let apiDetails = null;
@@ -13495,21 +14512,21 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     if (!await this.openNavigationFile(file, request.signal, event)) return;
     if (request.signal.aborted) return;
     if (location.kind === "note") {
-      new import_obsidian7.Notice(location.reason);
+      new import_obsidian8.Notice(location.reason);
       return;
     }
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
     if (!view || ((_a = view.file) == null ? void 0 : _a.path) !== taskPath || ((_b = view.getMode) == null ? void 0 : _b.call(view)) === "preview" || location.editorLine >= view.editor.lineCount()) {
-      new import_obsidian7.Notice("\u4EFB\u52A1\u5DF2\u6253\u5F00\uFF1B\u5F53\u524D\u89C6\u56FE\u4E0D\u80FD\u786E\u8BA4\u7CBE\u786E\u4F4D\u7F6E\uFF0C\u8BF7\u67E5\u770B\u539F\u6587\u3002");
+      new import_obsidian8.Notice("\u4EFB\u52A1\u5DF2\u6253\u5F00\uFF1B\u5F53\u524D\u89C6\u56FE\u4E0D\u80FD\u786E\u8BA4\u7CBE\u786E\u4F4D\u7F6E\uFF0C\u8BF7\u67E5\u770B\u539F\u6587\u3002");
       return;
     }
     if (apiDetails === null || typeof view.editor.getValue !== "function") {
-      new import_obsidian7.Notice("\u5F53\u524D\u7F16\u8F91\u5668\u4E0D\u80FD\u6838\u5BF9\u539F\u6587\uFF1B\u5DF2\u6253\u5F00\u6574\u5F20\u4EFB\u52A1\u3002");
+      new import_obsidian8.Notice("\u5F53\u524D\u7F16\u8F91\u5668\u4E0D\u80FD\u6838\u5BF9\u539F\u6587\uFF1B\u5DF2\u6253\u5F00\u6574\u5F20\u4EFB\u52A1\u3002");
       return;
     }
     location = locateTaskSource(view.editor.getValue(), apiDetails, { heading: sourceKind, level: 2, text: text3, source });
     if (location.kind === "note") {
-      new import_obsidian7.Notice(location.reason);
+      new import_obsidian8.Notice(location.reason);
       return;
     }
     const position = { line: location.editorLine, ch: 0 };
@@ -13523,9 +14540,9 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
       const candidates = [linkText, path8.posix.normalize(path8.posix.join(path8.posix.dirname(sourcePath), linkText))];
       for (const candidate of candidates) {
         const file = this.app.vault.getAbstractFileByPath(candidate);
-        if (file instanceof import_obsidian7.TFile && file.path === candidate) return file.path;
+        if (file instanceof import_obsidian8.TFile && file.path === candidate) return file.path;
       }
-      const { path: linkpath } = (0, import_obsidian7.parseLinktext)(linkText);
+      const { path: linkpath } = (0, import_obsidian8.parseLinktext)(linkText);
       return (_d = (_c = (_b = (_a = this.app.metadataCache).getFirstLinkpathDest) == null ? void 0 : _b.call(_a, linkpath, sourcePath)) == null ? void 0 : _c.path) != null ? _d : null;
     };
   }
@@ -13558,7 +14575,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
       void this.openRelated(href, sourcePath, origin === "markdown" ? void 0 : "\u94FE\u63A5\u8BED\u6CD5\u6765\u6E90\u65E0\u6CD5\u552F\u4E00\u6838\u5BF9\uFF1B\u8BF7\u67E5\u770B\u539F\u6587\u6216\u590D\u5236\u5F15\u7528\u3002", false, event);
     }, true);
     const rendered = (async () => {
-      await import_obsidian7.MarkdownRenderer.render(this.app, text3, element, sourcePath, component);
+      await import_obsidian8.MarkdownRenderer.render(this.app, text3, element, sourcePath, component);
       if (signal.aborted) return;
       for (const checkbox of Array.from(element.querySelectorAll('input[type="checkbox"]'))) {
         checkbox.disabled = true;
@@ -13639,7 +14656,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     const details = container.createDiv({ cls: "flowdesk-contract-summary flowdesk-reading-card" });
     const heading2 = details.createDiv({ cls: "flowdesk-dashboard-section-title flowdesk-content-heading" });
     const icon = heading2.createSpan({ cls: "flowdesk-content-icon" });
-    (0, import_obsidian7.setIcon)(icon, "file-text");
+    (0, import_obsidian8.setIcon)(icon, "file-text");
     heading2.createSpan({ text: "\u4EFB\u52A1\u8BE6\u60C5" });
     heading2.createSpan({ cls: "flowdesk-content-caption", text: "\u8BF4\u660E \xB7 \u9A8C\u6536 \xB7 \u7ED3\u679C" });
     const body2 = details.createDiv({ cls: "flowdesk-detail-body" });
@@ -13863,8 +14880,8 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
   async openTask(taskPath, origin = "current", event) {
     if (!taskPath) return;
     const file = this.app.vault.getAbstractFileByPath(taskPath);
-    if (!(file instanceof import_obsidian7.TFile)) {
-      new import_obsidian7.Notice(`\u672A\u627E\u5230\u4EFB\u52A1\u6587\u4EF6\uFF1A${taskPath}`);
+    if (!(file instanceof import_obsidian8.TFile)) {
+      new import_obsidian8.Notice(`\u672A\u627E\u5230\u4EFB\u52A1\u6587\u4EF6\uFF1A${taskPath}`);
       return;
     }
     await this.navigationLeaf(origin, event).openFile(file);
@@ -13872,8 +14889,8 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
   async openCaseSource(casePath, source, event) {
     var _a, _b, _c;
     const request = this.beginNavigation(), file = this.app.vault.getAbstractFileByPath(casePath);
-    if (!(file instanceof import_obsidian7.TFile) || file.path !== casePath) {
-      new import_obsidian7.Notice(`\u672A\u627E\u5230Work Case\u6587\u4EF6\uFF1A${casePath}`);
+    if (!(file instanceof import_obsidian8.TFile) || file.path !== casePath) {
+      new import_obsidian8.Notice(`\u672A\u627E\u5230Work Case\u6587\u4EF6\uFF1A${casePath}`);
       return;
     }
     let text3;
@@ -13882,7 +14899,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     } catch (error) {
       if (!request.current()) return;
       const opened = await this.openNavigationFile(file, request.signal, event);
-      if (opened && !request.signal.aborted) new import_obsidian7.Notice(`Case\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u4EC5\u6253\u5F00\u6574\u5F20\u539F\u6587\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      if (opened && !request.signal.aborted) new import_obsidian8.Notice(`Case\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u4EC5\u6253\u5F00\u6574\u5F20\u539F\u6587\uFF1A${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     if (!request.current()) return;
@@ -13895,18 +14912,18 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     const validRange = Number.isInteger(source.lineStart) && source.lineStart >= 1 && Number.isInteger(source.lineEnd) && source.lineEnd >= source.lineStart && source.lineEnd <= lines.length;
     const span = validRange ? lines.slice(source.lineStart - 1, source.lineEnd).join("\n") : "";
     if (!validRange || !expected || !span.includes(expected.text.replace(/\r\n/g, "\n"))) {
-      new import_obsidian7.Notice("Case\u6765\u6E90\u5DF2\u53D8\u5316\u6216\u8D8A\u754C\uFF1B\u5DF2\u6253\u5F00\u6574\u5F20Case\u539F\u6587\u3002");
+      new import_obsidian8.Notice("Case\u6765\u6E90\u5DF2\u53D8\u5316\u6216\u8D8A\u754C\uFF1B\u5DF2\u6253\u5F00\u6574\u5F20Case\u539F\u6587\u3002");
       return;
     }
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian8.MarkdownView);
     if (!view || ((_b = view.file) == null ? void 0 : _b.path) !== casePath || ((_c = view.getMode) == null ? void 0 : _c.call(view)) === "preview" || source.lineStart - 1 >= view.editor.lineCount()) {
-      new import_obsidian7.Notice("Case\u5DF2\u6253\u5F00\uFF1B\u5F53\u524D\u89C6\u56FE\u65E0\u6CD5\u786E\u8BA4\u7CBE\u786E\u4F4D\u7F6E\u3002");
+      new import_obsidian8.Notice("Case\u5DF2\u6253\u5F00\uFF1B\u5F53\u524D\u89C6\u56FE\u65E0\u6CD5\u786E\u8BA4\u7CBE\u786E\u4F4D\u7F6E\u3002");
       return;
     }
     const liveLines = view.editor.getValue().replace(/\r\n/g, "\n").split("\n");
     const liveSpan = liveLines.slice(source.lineStart - 1, source.lineEnd).join("\n");
     if (source.lineEnd > liveLines.length || expected && !liveSpan.includes(expected.text.replace(/\r\n/g, "\n"))) {
-      new import_obsidian7.Notice("Case\u7F16\u8F91\u5668\u539F\u6587\u5DF2\u53D8\u5316\uFF1B\u4E0D\u731C\u4F4D\u7F6E\u3002");
+      new import_obsidian8.Notice("Case\u7F16\u8F91\u5668\u539F\u6587\u5DF2\u53D8\u5316\uFF1B\u4E0D\u731C\u4F4D\u7F6E\u3002");
       return;
     }
     const position = { line: source.lineStart - 1, ch: 0 };
@@ -13930,12 +14947,12 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
   }
   async openCaseProperties(casePath, event) {
     const file = this.app.vault.getAbstractFileByPath(casePath);
-    if (!(file instanceof import_obsidian7.TFile) || file.path !== casePath || !["work-case", "session"].includes(this.plugin.workCaseType(file))) {
-      new import_obsidian7.Notice("\u65E0\u6CD5\u786E\u8BA4\u539FCase\u6587\u4EF6\uFF0C\u8BF7\u4ECE\u6587\u4EF6\u5217\u8868\u6838\u5BF9\u3002");
+    if (!(file instanceof import_obsidian8.TFile) || file.path !== casePath || !["work-case", "session"].includes(this.plugin.workCaseType(file))) {
+      new import_obsidian8.Notice("\u65E0\u6CD5\u786E\u8BA4\u539FCase\u6587\u4EF6\uFF0C\u8BF7\u4ECE\u6587\u4EF6\u5217\u8868\u6838\u5BF9\u3002");
       return;
     }
     await this.navigationLeaf("current", event).openFile(file, { active: true, state: { mode: "source" } });
-    new import_obsidian7.Notice("\u5728Case\u9876\u90E8\u5C5E\u6027\u4E2D\u7EF4\u62A4project\u3001plans\u3001docs\u548Crelated\uFF1B\u4FDD\u5B58\u540E\u770B\u677F\u4F1A\u5237\u65B0\u3002Dashboard\u4E0D\u4F1A\u4EE3\u5199\u8FD9\u4E9B\u5C5E\u6027\u3002");
+    new import_obsidian8.Notice("\u5728Case\u9876\u90E8\u5C5E\u6027\u4E2D\u7EF4\u62A4project\u3001plans\u3001docs\u548Crelated\uFF1B\u4FDD\u5B58\u540E\u770B\u677F\u4F1A\u5237\u65B0\u3002Dashboard\u4E0D\u4F1A\u4EE3\u5199\u8FD9\u4E9B\u5C5E\u6027\u3002");
   }
   async openRelated(raw, sourcePath, sourceError, direct = false, event) {
     var _a, _b, _c, _d, _e, _f;
@@ -13958,10 +14975,10 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     if (target.kind === "vault") {
       const destination = (_a = target.resolvedPath) != null ? _a : this.vaultLinkResolver(sourcePath)(target.linkText);
       const baseFile = destination ? this.app.vault.getAbstractFileByPath(destination) : null;
-      if (!(baseFile instanceof import_obsidian7.TFile) || target.exactFile && baseFile.path !== target.resolvedPath) {
+      if (!(baseFile instanceof import_obsidian8.TFile) || target.exactFile && baseFile.path !== target.resolvedPath) {
         target = { kind: "unavailable", label: target.label, reason: `\u672A\u627E\u5230\u5DF2\u786E\u8BA4\u7684vault\u539F\u6587\u4EF6\uFF1A${target.linkText}\uFF1B\u4E0D\u4F1A\u521B\u5EFA\u6216\u6539\u9009\u540C\u540D\u7B14\u8BB0\u3002` };
       } else if (baseFile.extension.toLowerCase() === "json") {
-        const fragment = (_b = target.fragment) != null ? _b : target.exactFile ? void 0 : (0, import_obsidian7.parseLinktext)(target.linkText).subpath || void 0;
+        const fragment = (_b = target.fragment) != null ? _b : target.exactFile ? void 0 : (0, import_obsidian8.parseLinktext)(target.linkText).subpath || void 0;
         target = { ...target, resolvedPath: baseFile.path, ...fragment ? { fragment } : {} };
       } else {
         const directFile = target.exactFile === true && (((_c = target.resolvedPath) == null ? void 0 : _c.includes("#")) || target.resolvedPath && target.resolvedPath !== target.resolvedPath.trim() || target.fileUrl && (!target.fragment || ((_d = target.resolvedPath) == null ? void 0 : _d.includes("%"))));
@@ -13979,7 +14996,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     if (direct && target.kind === "repository" && /\.md$/i.test(path8.extname(target.absolutePath))) {
       try {
         await this.plugin.openRepositoryInWorkspace(target.absolutePath, event, request.current);
-        if (request.current() && target.fragment) new import_obsidian7.Notice("\u5DF2\u6253\u5F00\u51C6\u786E\u539F\u6587\u4EF6\uFF0C\u7AE0\u8282\u4F4D\u7F6E\u5C1A\u672A\u5B9A\u4F4D\u3002");
+        if (request.current() && target.fragment) new import_obsidian8.Notice("\u5DF2\u6253\u5F00\u51C6\u786E\u539F\u6587\u4EF6\uFF0C\u7AE0\u8282\u4F4D\u7F6E\u5C1A\u672A\u5B9A\u4F4D\u3002");
         if (request.current()) return;
       } catch (error) {
         firstError = `\u53EA\u8BFB\u8BFB\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`;
@@ -14027,7 +15044,7 @@ var FlowDeskDashboardView = class extends import_obsidian7.ItemView {
     }
   }
 };
-var DashboardSettingsModal = class extends import_obsidian7.Modal {
+var DashboardSettingsModal = class extends import_obsidian8.Modal {
   constructor(app, plugin) {
     super(app);
     this.plugin = plugin;
@@ -14044,7 +15061,7 @@ var DashboardSettingsModal = class extends import_obsidian7.Modal {
     this.contentEl.empty();
   }
 };
-var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTab {
+var FlowDeskDashboardSettingTab = class extends import_obsidian8.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -14060,7 +15077,7 @@ var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTa
     containerEl.empty();
     containerEl.addClass("flowdesk-dashboard-settings");
     containerEl.createEl("h2", { text: "FlowDesk Dashboard" });
-    new import_obsidian7.Setting(containerEl).setName("Core \u6765\u6E90").setDesc("\u8DDF\u968F\u6A21\u5F0F\u4FDD\u7559\u5F53\u524D\u5DE5\u7A0B\u7684 Claude \u4E13\u5C5E\u767B\u8BB0\uFF0C\u5176\u4F59\u60C5\u51B5\u4F18\u5148\u9009\u62E9\u8F83\u65B0\u7684\u517C\u5BB9\u7A33\u5B9A\u7248\u3002\u56FA\u5B9A\u6A21\u5F0F\u4F7F\u7528\u6307\u5B9A\u8DEF\u5F84\u3002").addDropdown((dropdown) => {
+    new import_obsidian8.Setting(containerEl).setName("Core \u6765\u6E90").setDesc("\u8DDF\u968F\u6A21\u5F0F\u4FDD\u7559\u5F53\u524D\u5DE5\u7A0B\u7684 Claude \u4E13\u5C5E\u767B\u8BB0\uFF0C\u5176\u4F59\u60C5\u51B5\u4F18\u5148\u9009\u62E9\u8F83\u65B0\u7684\u517C\u5BB9\u7A33\u5B9A\u7248\u3002\u56FA\u5B9A\u6A21\u5F0F\u4F7F\u7528\u6307\u5B9A\u8DEF\u5F84\u3002").addDropdown((dropdown) => {
       var _a;
       return dropdown.addOption("installed", "\u8DDF\u968F\u5DF2\u5B89\u88C5 Core").addOption("fixed", "\u56FA\u5B9A\u8DEF\u5F84").setValue((_a = this.plugin.settings.coreMode) != null ? _a : this.plugin.settings.flowdeskRoot ? "fixed" : "installed").onChange(async (value) => {
         this.plugin.settings.coreMode = value;
@@ -14092,15 +15109,15 @@ var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTa
       }
     };
     inspect();
-    new import_obsidian7.Setting(containerEl).setName("\u56FA\u5B9A Core \u8DEF\u5F84").setDesc("\u4FDD\u7559\u539F\u8DEF\u5F84\uFF1B\u53EA\u6709\u56FA\u5B9A\u6A21\u5F0F\u4F7F\u7528\u3002\u9700\u5305\u542B Task \u4E0E Case producer\u3002").addText((text3) => text3.setPlaceholder("/Users/me/workspaces/flowdesk-plugin").setValue(this.plugin.settings.flowdeskRoot).onChange(async (value) => {
+    new import_obsidian8.Setting(containerEl).setName("\u56FA\u5B9A Core \u8DEF\u5F84").setDesc("\u4FDD\u7559\u539F\u8DEF\u5F84\uFF1B\u53EA\u6709\u56FA\u5B9A\u6A21\u5F0F\u4F7F\u7528\u3002\u9700\u5305\u542B Task \u4E0E Case producer\u3002").addText((text3) => text3.setPlaceholder("/Users/me/workspaces/flowdesk-plugin").setValue(this.plugin.settings.flowdeskRoot).onChange(async (value) => {
       this.plugin.settings.flowdeskRoot = value.trim();
       await this.plugin.saveSettings();
     }));
-    new import_obsidian7.Setting(containerEl).setName("\u5DE5\u4F5C\u76EE\u5F55").setDesc("\u4F20\u7ED9 Task snapshot \u7684 --working-directory\uFF1B\u7559\u7A7A\u65F6\u4F7F\u7528\u6240\u9009 Core \u8DEF\u5F84\u3002").addText((text3) => text3.setValue(this.plugin.settings.workingDirectory).onChange(async (value) => {
+    new import_obsidian8.Setting(containerEl).setName("\u5DE5\u4F5C\u76EE\u5F55").setDesc("\u4F20\u7ED9 Task snapshot \u7684 --working-directory\uFF1B\u7559\u7A7A\u65F6\u4F7F\u7528\u6240\u9009 Core \u8DEF\u5F84\u3002").addText((text3) => text3.setValue(this.plugin.settings.workingDirectory).onChange(async (value) => {
       this.plugin.settings.workingDirectory = value.trim();
       await this.plugin.saveSettings();
     }));
-    new import_obsidian7.Setting(containerEl).setName("TaskNotes API \u5730\u5740").setDesc("\u7559\u7A7A\u4F7F\u7528\u73AF\u5883\u914D\u7F6E\u6216\u672C\u673A\u9ED8\u8BA4\u5730\u5740\u3002").addText((text3) => text3.setPlaceholder("http://127.0.0.1:18090").setValue(this.plugin.settings.apiUrl).onChange(async (value) => {
+    new import_obsidian8.Setting(containerEl).setName("TaskNotes API \u5730\u5740").setDesc("\u7559\u7A7A\u4F7F\u7528\u73AF\u5883\u914D\u7F6E\u6216\u672C\u673A\u9ED8\u8BA4\u5730\u5740\u3002").addText((text3) => text3.setPlaceholder("http://127.0.0.1:18090").setValue(this.plugin.settings.apiUrl).onChange(async (value) => {
       this.plugin.settings.apiUrl = value.trim();
       await this.plugin.saveSettings();
     }));
@@ -14110,7 +15127,7 @@ var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTa
       configured = parseTaskNotesEnvironment(this.plugin.settings.tasknotesEnv);
     } catch (e) {
     }
-    const token = new import_obsidian7.Setting(containerEl).setName("TaskNotes token").setDesc("\u9ED8\u8BA4\u906E\u4F4F\uFF0C\u4FDD\u5B58\u5728\u65E2\u6709\u73AF\u5883\u53D8\u91CF\u914D\u7F6E\u4E2D\u3002\u6709\u6548\u8BBE\u7F6E\u4FDD\u5B58\u540E\u4F1A\u81EA\u52A8\u5237\u65B0\u770B\u677F\u3002");
+    const token = new import_obsidian8.Setting(containerEl).setName("TaskNotes token").setDesc("\u9ED8\u8BA4\u906E\u4F4F\uFF0C\u4FDD\u5B58\u5728\u65E2\u6709\u73AF\u5883\u53D8\u91CF\u914D\u7F6E\u4E2D\u3002\u6709\u6548\u8BBE\u7F6E\u4FDD\u5B58\u540E\u4F1A\u81EA\u52A8\u5237\u65B0\u770B\u677F\u3002");
     const tokenError = token.descEl.createDiv({ attr: { role: "status" } });
     token.addText((text3) => {
       tokenInput = text3.inputEl;
@@ -14132,12 +15149,12 @@ var FlowDeskDashboardSettingTab = class extends import_obsidian7.PluginSettingTa
         }
       });
     });
-    token.addExtraButton((button) => button.setIcon("eye").setTooltip("\u663E\u793A\u6216\u906E\u4F4F token").onClick(() => {
+    token.addExtraButton((button2) => button2.setIcon("eye").setTooltip("\u663E\u793A\u6216\u906E\u4F4F token").onClick(() => {
       if (tokenInput) tokenInput.type = tokenInput.type === "password" ? "text" : "password";
     }));
     const advanced = containerEl.createEl("details", { cls: "flowdesk-advanced-settings" });
     advanced.createEl("summary", { text: "\u9AD8\u7EA7\u73AF\u5883\u53D8\u91CF JSON" });
-    const environmentSetting = new import_obsidian7.Setting(advanced).setName("TaskNotes \u73AF\u5883\u53D8\u91CF").setDesc("\u4FDD\u7559\u539F\u6709\u53D8\u91CF\u5408\u5E76\u89C4\u5219\uFF1B\u5C55\u5F00\u540E\u53EF\u67E5\u770B\u5E76\u7F16\u8F91\u5168\u90E8\u914D\u7F6E\u3002");
+    const environmentSetting = new import_obsidian8.Setting(advanced).setName("TaskNotes \u73AF\u5883\u53D8\u91CF").setDesc("\u4FDD\u7559\u539F\u6709\u53D8\u91CF\u5408\u5E76\u89C4\u5219\uFF1B\u5C55\u5F00\u540E\u53EF\u67E5\u770B\u5E76\u7F16\u8F91\u5168\u90E8\u914D\u7F6E\u3002");
     const error = environmentSetting.descEl.createDiv({ attr: { role: "status" } });
     environmentSetting.addTextArea((text3) => {
       jsonInput = text3.inputEl;
