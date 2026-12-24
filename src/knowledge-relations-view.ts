@@ -184,7 +184,8 @@ export class KnowledgeRelationsView extends ItemView {
     this.render();
   }
 
-  private async open(path: string, anchor = '') {
+  // Obsidian owns View.open() and calls it to attach this view before onOpen().
+  private async openNote(path: string, anchor = '') {
     const { workspace, vault, metadataCache } = this.app;
     const file = vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile) || !knowledgeKind(path)) {
@@ -286,7 +287,7 @@ export class KnowledgeRelationsView extends ItemView {
     const group = host.createDiv({ cls: 'fd-rel-source' });
     const row = group.createDiv({ cls: 'fd-rel-line' });
     const label = anchor || node.label;
-    const open = button(row, '打开原文 · ' + label, () => void this.open(node.path, anchor), 'book-open');
+    const open = button(row, '打开原文 · ' + label, () => void this.openNote(node.path, anchor), 'book-open');
     open.addClass('fd-rel-row');
     const text = open.createSpan();
     text.createSpan({ text: label });
@@ -320,7 +321,7 @@ export class KnowledgeRelationsView extends ItemView {
       names.push(...(projectBacklinks(this.app).get(node.path) ?? []));
     const caption = [names.join('、'), node.guide ? '导读' : kindLabels[node.kind]];
     area.createDiv({ cls: 'fd-rel-muted', text: caption.filter(Boolean).join(' / ') });
-    const title = button(area, '打开原文 · ' + node.label, () => void this.open(node.path, this.anchor));
+    const title = button(area, '打开原文 · ' + node.label, () => void this.openNote(node.path, this.anchor));
     title.addClass('fd-rel-open');
     title.textContent = node.label;
     setIcon(title.createSpan(), 'arrow-up-right');
@@ -339,7 +340,7 @@ export class KnowledgeRelationsView extends ItemView {
     if (headings.length) {
       const outline = area.createDiv({ cls: 'fd-rel-outline' });
       batch(outline, headings, 4, (host, h) => {
-        const jump = button(host, h.heading, () => void this.open(node.path, h.heading));
+        const jump = button(host, h.heading, () => void this.openNote(node.path, h.heading));
         if (h.heading === this.anchor) jump.setAttribute('aria-current', 'location');
       });
     }
@@ -360,7 +361,7 @@ export class KnowledgeRelationsView extends ItemView {
           if (this.openProject) this.openProject(name);
           else {
             const ref = links.projects.find((r) => r.path.split('/').pop() === name + '.md');
-            if (ref) void this.open(ref.path, ref.anchor);
+            if (ref) void this.openNote(ref.path, ref.anchor);
             else new Notice('无法定位项目卡。');
           }
         });

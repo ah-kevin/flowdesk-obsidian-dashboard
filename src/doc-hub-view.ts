@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'util';
 import { ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
 import { projectBacklinks } from './knowledge-links';
 import { projectCover } from './doc-hub-cover';
@@ -44,6 +45,8 @@ export class DocHubView extends ItemView {
   private projectMenuOpen = false;
   private warnings = new Map<string, string[]>();
   private loading = true;
+  private lastRefreshDay = '';
+  private projectSummaries = new Map<string, string>();
   private unresolved = 0;
   private showAllRecent = false;
   private prefs: DocHubPrefs;
@@ -68,6 +71,7 @@ export class DocHubView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.closed = false;
+    this.loading = true;
     this.buildShell();
     const touch = (path: string) => { if (kindOfPath(path) || path.startsWith('Notes/Projects/') || path.startsWith('Attachments/archify/')) this.scheduleReload(); };
     this.registerEvent(this.app.metadataCache.on('changed', file => touch(file.path)));
@@ -79,7 +83,7 @@ export class DocHubView extends ItemView {
     // 未显式选择明暗时跟随 Obsidian：主题切换后同步开关与 data-theme，不需要重开视图。
     this.registerEvent(this.app.workspace.on('css-change', () => this.syncChrome()));
     // 图集是 HTML，Obsidian 不一定为它发文件事件；回到知识中心时顺带按 mtime 增量刷新。
-    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => { if (leaf === this.leaf) this.scheduleReload(); }));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => { if (leaf === this.leaf && !this.loading && this.timer === null) this.scheduleReload(); }));
     await this.reload();
   }
   async onClose(): Promise<void> { this.closed = true; this.generation++; if (this.timer !== null) window.clearTimeout(this.timer); this.timer = null; this.cancelHover(); }
@@ -123,10 +127,28 @@ export class DocHubView extends ItemView {
     const atlasPinned = new Set(this.prefs.atlasPinned ?? []);
     for (const doc of docs) if (doc.atlas) doc.pinned = atlasPinned.has(doc.atlas.collection);
     if (this.closed || generation !== this.generation) return;
-    this.warnings = reviewCandidates(docs, doc => {
+    const warnings = reviewCandidates(docs, doc => {
       const file = this.app.vault.getAbstractFileByPath(doc.path);
       return file instanceof TFile ? knowledgeWarnings(this.app, file) : [];
     });
+    const projectSummaries = new Map<string, string>();
+    for (const name of new Set(docs.flatMap(doc => doc.projects))) {
+      const card = this.projectFile(name);
+      if (!card) continue;
+      const meta = fileMetadata(this.app, card);
+      const summary = [meta?.summary, meta?.description].find((value): value is string => typeof value === 'string' && !!value.trim());
+      projectSummaries.set(name, summary ?? '');
+    }
+    // Returning from a side pane can trigger a rescan. Keep the live list, focus
+    // and scroll position intact when the data used to render it has not changed.
+    const day = new Date().toDateString();
+    if (!this.loading && this.unresolved === unresolved && this.lastRefreshDay === day
+      && isDeepStrictEqual(this.docs, docs) && isDeepStrictEqual(this.warnings, warnings)
+      && isDeepStrictEqual(this.projectSummaries, projectSummaries)) return;
+
+    this.lastRefreshDay = day;
+    this.warnings = warnings;
+    this.projectSummaries = projectSummaries;
     this.unresolved = unresolved;
     this.loading = false;
     this.docs = docs;
@@ -620,9 +642,7 @@ export class DocHubView extends ItemView {
     parent.addClass(tone);
     const green = tone === 'tone-0' || tone === 'tone-2';
     projectCover(parent, green);
-    const file = this.projectFile(name);
-    const meta = file && fileMetadata(this.app, file);
-    const summary = [meta?.summary, meta?.description].find((value): value is string => typeof value === 'string' && !!value.trim());
+    const summary = this.projectSummaries.get(name);
     const tags = [...new Set(docs.flatMap(doc => doc.topics ?? []))].slice(0, 3).join(' · ');
     const heading = parent.createSpan({ cls: 'fd-knowledge-name' });
     setIcon(heading.createSpan({ cls: 'fd-knowledge-icon' }), green ? 'leaf' : 'layers');
@@ -874,7 +894,10 @@ export class DocHubView extends ItemView {
         return;
       }
       const leaf = workspace.getLeaf('tab');
-      void leaf.openFile(file).then(() => workspace.setActiveLeaf(leaf, { focus: true })).then(revealSources).catch(() => new Notice('未能打开文档，请核对文件位置。'));
+      void leaf.openFile(file).then(() => {
+        if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: true });
+        revealSources();
+      }).catch(() => new Notice('未能打开文档，请核对文件位置。'));
     } catch (error) { new Notice(`未能打开文档：${error instanceof Error ? error.message : String(error)}`); }
   }
 }

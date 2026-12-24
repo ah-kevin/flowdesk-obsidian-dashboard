@@ -25,6 +25,7 @@ export class TestElement {
   get textContent():string {return this.allText().join("");}
   set textContent(text:string){this.empty();this.text=String(text);}
   getAttribute(key:string){return this.attrs[key]??null;}
+  querySelector(selector:string):TestElement|null {return this.querySelectorAll(selector)[0] ?? null;}
   querySelectorAll(selector:string):TestElement[]{return [...this.children.filter(x=>x.tag===selector),...this.children.flatMap(x=>x.querySelectorAll(selector))];}
   remove(){if(this.ownerDocument?.activeElement&&this.contains(this.ownerDocument.activeElement))this.ownerDocument.activeElement=this.ownerDocument.body??null;if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);this.parentElement=null;}
   findByClass(name:string):TestElement[]{return [...(this.classes.has(name)?[this]:[]),...this.children.flatMap(x=>x.findByClass(name))];}

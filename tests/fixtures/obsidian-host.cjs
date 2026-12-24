@@ -24,7 +24,15 @@ class Plugin {
   registerMarkdownPostProcessor(processor){this.markdownPostProcessors.push(processor);return processor;}
   addRibbonIcon(){} addCommand(){} registerEvent(){} addSettingTab(){}
 }
-class ItemView extends Component { constructor(leaf){super();this.leaf=leaf;this.app=leaf.app;this.contentEl=leaf.contentEl;this.containerEl=leaf.contentEl;this.load();} }
+class ItemView extends Component {
+  constructor(leaf){super();this.leaf=leaf;this.app=leaf.app;this.contentEl=leaf.contentEl;this.containerEl=leaf.contentEl;this.load();}
+  // The host calls open() to mount the view, then invokes the plugin's onOpen hook.
+  async open() {
+    this.leaf.containerEl.appendChild(this.containerEl);
+    await this.onOpen?.();
+  }
+  registerEvent(ref){ if (ref?.e?.offref) this.register(() => ref.e.offref(ref)); }
+}
 class Modal {
   constructor(app){this.app=app;const Element=app.workspace.getLeavesOfType()[0].view.contentEl.constructor;this.contentEl=new Element('div');this.titleEl=new Element('h2');this.containerEl=new Element('div');this.modalEl=this.containerEl;this.containerEl.appendChild(this.titleEl);this.containerEl.appendChild(this.contentEl);}
   setTitle(title){this.titleEl.setText(title);}
@@ -49,10 +57,11 @@ async function renderMarkdown(app,text,element,source,component){
   if(app?.markdownDelay)await app.markdownDelay();
 }
 class TFile { static [Symbol.hasInstance](value){return !!value && typeof value.path==='string' && typeof value.extension==='string';} constructor(path){this.path=path;this.extension='md';} }
+class TFolder { static [Symbol.hasInstance](value){return !!value && Array.isArray(value.children);} }
 class FileSystemAdapter { static [Symbol.hasInstance](value){return !!value && typeof value.getBasePath==='function';} }
 module.exports = {
   App: HostClass, Component, ItemView, MarkdownRenderer: { render:renderMarkdown }, MarkdownView: HostClass,
   FileSystemAdapter, MarkdownRenderChild, Modal, Notice, Plugin, PluginSettingTab: HostClass,
-  Setting: HostClass, TFile, WorkspaceLeaf: HostClass, setIcon() {},
+  Setting: HostClass, TFile, TFolder, WorkspaceLeaf: HostClass, setIcon() {},
   parseLinktext(value){const index=value.indexOf("#");return index<0?{path:value,subpath:""}:{path:value.slice(0,index),subpath:value.slice(index)};},
 };

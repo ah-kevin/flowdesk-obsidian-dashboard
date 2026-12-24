@@ -262,7 +262,18 @@ export default class FlowDeskDashboardPlugin extends Plugin {
       prefs: () => this.settings.docHub,
       savePrefs: prefs => this.saveDocHubPrefs(prefs)
     }, atlasPreview, (file, auto) => {
-      if (auto && this.app.workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
+      if (auto) {
+        const workspace = this.app.workspace;
+        if (workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
+        // Automatic reading assistance must not replace an open Outline or other side tab.
+        let rightInUse = false;
+        workspace.iterateAllLeaves(leaf => {
+          if (leaf.getRoot() === workspace.rightSplit && leaf.view.containerEl.getClientRects().length) {
+            rightInUse = true;
+          }
+        });
+        if (rightInUse) return;
+      }
       void openKnowledgeRelations(this.app, file?.path ?? null);
     }));
     this.registerMarkdownPostProcessor((element, context) => atlasPreview.addMarkdownLinks(element, context));

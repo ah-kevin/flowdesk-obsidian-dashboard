@@ -438,7 +438,7 @@ async function resolveSnapshotEnv(env, configuration, resolver = defaultResolver
 // src/main.ts
 var import_os3 = require("os");
 var path8 = __toESM(require("path"));
-var import_util4 = require("util");
+var import_util5 = require("util");
 
 // src/dashboard-state.ts
 init_define_WORKBENCH_RUNTIME();
@@ -11140,7 +11140,8 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     this.contentEl.scrollTop = 0;
     this.render();
   }
-  async open(path9, anchor = "") {
+  // Obsidian owns View.open() and calls it to attach this view before onOpen().
+  async openNote(path9, anchor = "") {
     var _a, _b, _c;
     const { workspace, vault, metadataCache } = this.app;
     const file = vault.getAbstractFileByPath(path9);
@@ -11242,7 +11243,7 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     const group = host.createDiv({ cls: "fd-rel-source" });
     const row = group.createDiv({ cls: "fd-rel-line" });
     const label = anchor || node.label;
-    const open2 = button(row, "\u6253\u5F00\u539F\u6587 \xB7 " + label, () => void this.open(node.path, anchor), "book-open");
+    const open2 = button(row, "\u6253\u5F00\u539F\u6587 \xB7 " + label, () => void this.openNote(node.path, anchor), "book-open");
     open2.addClass("fd-rel-row");
     const text3 = open2.createSpan();
     text3.createSpan({ text: label });
@@ -11271,7 +11272,7 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
       names.push(...(_a = projectBacklinks(this.app).get(node.path)) != null ? _a : []);
     const caption = [names.join("\u3001"), node.guide ? "\u5BFC\u8BFB" : kindLabels[node.kind]];
     area.createDiv({ cls: "fd-rel-muted", text: caption.filter(Boolean).join(" / ") });
-    const title = button(area, "\u6253\u5F00\u539F\u6587 \xB7 " + node.label, () => void this.open(node.path, this.anchor));
+    const title = button(area, "\u6253\u5F00\u539F\u6587 \xB7 " + node.label, () => void this.openNote(node.path, this.anchor));
     title.addClass("fd-rel-open");
     title.textContent = node.label;
     (0, import_obsidian3.setIcon)(title.createSpan(), "arrow-up-right");
@@ -11287,7 +11288,7 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
     if (headings.length) {
       const outline = area.createDiv({ cls: "fd-rel-outline" });
       batch(outline, headings, 4, (host, h) => {
-        const jump = button(host, h.heading, () => void this.open(node.path, h.heading));
+        const jump = button(host, h.heading, () => void this.openNote(node.path, h.heading));
         if (h.heading === this.anchor) jump.setAttribute("aria-current", "location");
       });
     }
@@ -11308,7 +11309,7 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
           if (this.openProject) this.openProject(name);
           else {
             const ref = links.projects.find((r) => r.path.split("/").pop() === name + ".md");
-            if (ref) void this.open(ref.path, ref.anchor);
+            if (ref) void this.openNote(ref.path, ref.anchor);
             else new import_obsidian3.Notice("\u65E0\u6CD5\u5B9A\u4F4D\u9879\u76EE\u5361\u3002");
           }
         });
@@ -11418,6 +11419,7 @@ var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
 
 // src/doc-hub-view.ts
 init_define_WORKBENCH_RUNTIME();
+var import_util2 = require("util");
 var import_obsidian5 = require("obsidian");
 
 // src/doc-hub-cover.ts
@@ -11944,6 +11946,8 @@ var DocHubView = class extends import_obsidian5.ItemView {
     this.projectMenuOpen = false;
     this.warnings = /* @__PURE__ */ new Map();
     this.loading = true;
+    this.lastRefreshDay = "";
+    this.projectSummaries = /* @__PURE__ */ new Map();
     this.unresolved = 0;
     this.showAllRecent = false;
     this.generation = 0;
@@ -11971,6 +11975,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
   }
   async onOpen() {
     this.closed = false;
+    this.loading = true;
     this.buildShell();
     const touch = (path9) => {
       if (kindOfPath(path9) || path9.startsWith("Notes/Projects/") || path9.startsWith("Attachments/archify/")) this.scheduleReload();
@@ -11990,7 +11995,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     }));
     this.registerEvent(this.app.workspace.on("css-change", () => this.syncChrome()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
-      if (leaf === this.leaf) this.scheduleReload();
+      if (leaf === this.leaf && !this.loading && this.timer === null) this.scheduleReload();
     }));
     await this.reload();
   }
@@ -12050,10 +12055,23 @@ var DocHubView = class extends import_obsidian5.ItemView {
     const atlasPinned = new Set((_b = this.prefs.atlasPinned) != null ? _b : []);
     for (const doc of docs) if (doc.atlas) doc.pinned = atlasPinned.has(doc.atlas.collection);
     if (this.closed || generation !== this.generation) return;
-    this.warnings = reviewCandidates(docs, (doc) => {
+    const warnings = reviewCandidates(docs, (doc) => {
       const file = this.app.vault.getAbstractFileByPath(doc.path);
       return file instanceof import_obsidian5.TFile ? knowledgeWarnings(this.app, file) : [];
     });
+    const projectSummaries = /* @__PURE__ */ new Map();
+    for (const name of new Set(docs.flatMap((doc) => doc.projects))) {
+      const card = this.projectFile(name);
+      if (!card) continue;
+      const meta = fileMetadata(this.app, card);
+      const summary = [meta == null ? void 0 : meta.summary, meta == null ? void 0 : meta.description].find((value) => typeof value === "string" && !!value.trim());
+      projectSummaries.set(name, summary != null ? summary : "");
+    }
+    const day = (/* @__PURE__ */ new Date()).toDateString();
+    if (!this.loading && this.unresolved === unresolved && this.lastRefreshDay === day && (0, import_util2.isDeepStrictEqual)(this.docs, docs) && (0, import_util2.isDeepStrictEqual)(this.warnings, warnings) && (0, import_util2.isDeepStrictEqual)(this.projectSummaries, projectSummaries)) return;
+    this.lastRefreshDay = day;
+    this.warnings = warnings;
+    this.projectSummaries = projectSummaries;
     this.unresolved = unresolved;
     this.loading = false;
     this.docs = docs;
@@ -12647,9 +12665,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     parent.addClass(tone);
     const green = tone === "tone-0" || tone === "tone-2";
     projectCover(parent, green);
-    const file = this.projectFile(name);
-    const meta = file && fileMetadata(this.app, file);
-    const summary = [meta == null ? void 0 : meta.summary, meta == null ? void 0 : meta.description].find((value) => typeof value === "string" && !!value.trim());
+    const summary = this.projectSummaries.get(name);
     const tags = [...new Set(docs.flatMap((doc) => {
       var _a;
       return (_a = doc.topics) != null ? _a : [];
@@ -12958,7 +12974,10 @@ var DocHubView = class extends import_obsidian5.ItemView {
         return;
       }
       const leaf = workspace.getLeaf("tab");
-      void leaf.openFile(file).then(() => workspace.setActiveLeaf(leaf, { focus: true })).then(revealSources).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
+      void leaf.openFile(file).then(() => {
+        if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: true });
+        revealSources();
+      }).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
     } catch (error) {
       new import_obsidian5.Notice(`\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
@@ -13145,7 +13164,7 @@ var import_promises4 = require("fs/promises");
 var import_net = require("net");
 var import_os2 = require("os");
 var import_path2 = require("path");
-var import_util3 = require("util");
+var import_util4 = require("util");
 
 // src/workbench-runtime.ts
 init_define_WORKBENCH_RUNTIME();
@@ -13153,10 +13172,10 @@ var import_crypto = require("crypto");
 var import_promises3 = require("fs/promises");
 var import_os = require("os");
 var import_path = require("path");
-var import_util2 = require("util");
+var import_util3 = require("util");
 var import_zlib = require("zlib");
 var entry = "flowdesk-workbench/server.mjs";
-var unpack = (0, import_util2.promisify)(import_zlib.gunzip);
+var unpack = (0, import_util3.promisify)(import_zlib.gunzip);
 var digest = (data) => (0, import_crypto.createHash)("sha256").update(data).digest("hex");
 async function cacheRoot(home) {
   let current = await (0, import_promises3.realpath)(home);
@@ -13239,7 +13258,7 @@ async function ensureWorkbenchRuntime() {
 }
 
 // src/web-workbench.ts
-var execFileAsync = (0, import_util3.promisify)(import_child_process3.execFile);
+var execFileAsync = (0, import_util4.promisify)(import_child_process3.execFile);
 var DEFAULT_WORKBENCH_PORT = 4327;
 var WORKBENCH_LAN_BIND_HOST = "0.0.0.0";
 var DEFAULT_WORKBENCH_PAIRING_KEY = "qwe123";
@@ -13622,7 +13641,7 @@ function addWorkbenchSettings(container, actions) {
 
 // src/main.ts
 var FLOWDESK_DASHBOARD_VIEW_TYPE = "flowdesk-dashboard-view";
-var execFileAsync2 = (0, import_util4.promisify)(import_child_process4.execFile);
+var execFileAsync2 = (0, import_util5.promisify)(import_child_process4.execFile);
 var DEFAULT_SETTINGS = {
   coreMode: "installed",
   flowdeskRoot: "",
@@ -13763,7 +13782,17 @@ var FlowDeskDashboardPlugin = class extends import_obsidian8.Plugin {
       savePrefs: (prefs) => this.saveDocHubPrefs(prefs)
     }, atlasPreview, (file, auto) => {
       var _a2;
-      if (auto && this.app.workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
+      if (auto) {
+        const workspace = this.app.workspace;
+        if (workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
+        let rightInUse = false;
+        workspace.iterateAllLeaves((leaf2) => {
+          if (leaf2.getRoot() === workspace.rightSplit && leaf2.view.containerEl.getClientRects().length) {
+            rightInUse = true;
+          }
+        });
+        if (rightInUse) return;
+      }
       void openKnowledgeRelations(this.app, (_a2 = file == null ? void 0 : file.path) != null ? _a2 : null);
     }));
     this.registerMarkdownPostProcessor((element, context) => atlasPreview.addMarkdownLinks(element, context));
