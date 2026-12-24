@@ -417,3 +417,34 @@ test("the collapsed Worker count highlights possible confirmation only when obse
     assert.equal(summary.findByClass("flowdesk-activity-attention").length, state === "waiting" ? 1 : 0);
   }
 });
+
+test("Wiki history is context-only, separate from memory and never requests a body", async () => {
+  const root = new NativeElement();
+  const actions = { ...memoryActions, open: () => assert.fail("unexpected source open"), viewState: {} };
+  const facts = {at: memoryData.observedAt, bytes: 456, count: 2, incomplete: false};
+  const wiki: shared.MemoryPanelData["wiki"] = [
+    {...facts, kind: "prepared"}, {...facts, kind: "confirmed"}, {...facts, kind: "preload"},
+    {...facts, kind: "received"}, {...facts, kind: "read"}, {...facts, kind: "read", count: 0, incomplete: true},
+  ];
+  const render = () => shared.renderMemoryPanel(memoryContainer(root), {...memoryData, view:"context", wiki}, actions);
+  render();
+  const details = root.findByClass("flowdesk-memory-diagnostics")[0];
+  assert.equal(details.open, false);
+  assert.match(details.children[0].textContent, /Wiki · 未返回正文 · 有缺口/);
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  await memoryStatus(root, "catalog").click();
+  assert.deepEqual(entryTitles(root), [memoryEntry.title]);
+  render();
+  assert.equal(root.findByClass("flowdesk-memory-diagnostics")[0].open, true);
+  for (const text of ["尚未确认","已确认读取上下文包","为 Worker 代备","已确认读取主控代备","按需返回正文","不代表采纳","不计入读取"]) {
+    assert.ok(root.textContent.includes(text), text);
+  }
+  shared.renderMemoryPanel(memoryContainer(root), {...memoryData, wiki}, actions);
+  assert.doesNotMatch(root.textContent, /Wiki/);
+  shared.renderMemoryPanel(memoryContainer(root), {...memoryData, view:"context", wiki, entries:[]}, actions);
+  assert.match(root.textContent, /Wiki/);
+  assert.doesNotMatch(root.textContent, /暂无本会话/);
+  shared.renderMemoryPanel(memoryContainer(root), {...memoryData, view:"context"}, actions);
+  assert.doesNotMatch(root.textContent, /Wiki/);
+});

@@ -37,6 +37,13 @@ export interface MemoryPanelData {
     bytes: number;
     count: number;
   }[];
+  wiki?: readonly {
+    kind: "prepared" | "confirmed" | "preload" | "received" | "read";
+    at: string;
+    bytes: number;
+    count: number;
+    incomplete: boolean;
+  }[];
   detail?: { ref: string; content: string };
   work?: { caseRef?: string; taskId?: string };
 }
@@ -232,11 +239,41 @@ function directoryIndex(entry: MemoryPanelEntry, groupLabel: string): string {
   return fields.filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
 }
 
+function wikiHistory(card: HTMLElement, events: NonNullable<MemoryPanelData["wiki"]>, state: MemoryPanelViewState) {
+  const labels = {
+    prepared: "目录已随包准备，尚未确认",
+    confirmed: "已确认读取上下文包（含目录）",
+    preload: "已为 Worker 代备目录，未计入本会话读取",
+    received: "已确认读取主控代备的上下文包（含目录）",
+    read: "按需返回正文",
+  };
+  const latest = events[events.length - 1]!;
+  const label = (event: typeof latest) => {
+    const status = event.kind === "read" && !event.count ? "未返回正文" : labels[event.kind];
+    return status + (event.incomplete ? " · 有缺口" : "");
+  };
+  const details = disclosure(card, "Wiki · " + label(latest), state, "wiki", false, "flowdesk-memory-diagnostics");
+  const list = fdCreateEl(details, "ul");
+  for (const event of [...events].reverse()) {
+    fdCreateEl(list, "li", {
+      text: [formatDisplayTime(event.at), label(event), event.count + " 项", event.bytes + " 字节"].join(" · "),
+    });
+  }
+  fdCreateEl(details, "p", {text: "目录不含正文。记录不代表采纳，查看面板不计入读取。"});
+}
+
 function renderDirectory(card: HTMLElement, data: MemoryPanelData, actions: MemoryPanelActions, state: MemoryPanelViewState) {
   const context = data.view === "context";
   fdCreateEl(card, "h2", { cls: "flowdesk-memory-page-title", text: context ? "当前上下文" : "长期记忆" });
   const overview = [data.project, data.role && roleLabels[data.role]].filter(Boolean).join(" · ");
   if (context && overview) fdCreateEl(card, "p", { text: overview, cls: "flowdesk-memory-overview" });
+  if (context && data.wiki?.length) {
+    wikiHistory(card, data.wiki, state);
+    if (!data.entries.length) {
+      diagnostics(card, data, state);
+      return;
+    }
+  }
   if (data.state !== "available") {
     const empty = context ? "暂无本会话的上下文记录" : stateLabels.empty;
     notice(card, data.state === "empty" ? empty : stateLabels[data.state]);

@@ -19,6 +19,7 @@ import { createReviewHandler, isAdminReviewPage, isGuestReviewPath, openReviewSt
 import { createReviewDispatch } from '../flowdesk-review/dispatch.mjs';
 import { createAuthorPairing } from './author-pairing.mjs';
 import { createReaderImages, readerImagesRoute } from './reader-images.mjs';
+import { readWikiReview } from './wiki-review.mjs';
 import { createEffectivenessReader } from './effectiveness.mjs';
 import { createStoragePreview } from './storage-preview.mjs';
 import { readKnowledgeIndex, readKnowledgeNote } from './knowledge.mjs';
@@ -80,6 +81,7 @@ const publicFiles = new Map([
   ['/knowledge.js', ['knowledge.js', 'text/javascript; charset=utf-8']],
   ['/knowledge-model.mjs', ['knowledge-model.mjs', 'text/javascript; charset=utf-8']],
   ['/knowledge-icons.mjs', ['knowledge-icons.mjs', 'text/javascript; charset=utf-8']],
+  ['/knowledge-review.mjs', ['knowledge-review.mjs', 'text/javascript; charset=utf-8']],
   ['/knowledge-panel.mjs', ['knowledge-panel.mjs', 'text/javascript; charset=utf-8']],
   ['/external-review', ['external-review.html', 'text/html; charset=utf-8']],
   ['/external-review/', ['external-review.html', 'text/html; charset=utf-8']],
@@ -692,12 +694,21 @@ async function handleWorkbench(request, response) {
       const note = await readKnowledgeNote(vault, path, await knowledgeIndex.get());
       return note ? json(response, 200, note) : json(response, 404, { error: '这份知识笔记不在当前目录，或来源暂不可读。' });
     }
-    if (url.pathname === '/api/effectiveness' || url.pathname === '/api/storage-preview') {
+    if (url.pathname === '/api/knowledge/review' || url.pathname === '/api/effectiveness' || url.pathname === '/api/storage-preview') {
       const site = request.headers['sec-fetch-site'];
       const origin = request.headers.origin;
       if (!localRequest(request, false) || site === 'same-site'
         || (origin !== undefined && origin !== 'http://' + request.headers.host)) {
         return json(response, 403, { error: '此功能仅可从本机工作台打开。' });
+      }
+      if (url.pathname === '/api/knowledge/review') {
+        if (!knowledgeOriginAllowed(request)) return json(response, 403, { error: '请从本机知识中心打开。' });
+        if (!readOnly) {
+          response.setHeader('Allow', 'GET, HEAD');
+          return json(response, 405, { error: '此功能仅提供读取。' });
+        }
+        if (url.searchParams.size) return json(response, 400, { error: '核对列表不接受参数。' });
+        return json(response, 200, await readWikiReview(vault));
       }
       const storage = url.pathname === '/api/storage-preview';
       if (storage ? request.method !== 'GET' : !readOnly) {

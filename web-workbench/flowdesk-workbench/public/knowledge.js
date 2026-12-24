@@ -1,3 +1,4 @@
+import { reviewItems, renderReview } from './knowledge-review.mjs';
 import { ic, logo, cover } from './knowledge-icons.mjs';
 import {
   buildLibrary,
@@ -81,6 +82,7 @@ let library,
   showPast = false,
   edgeMode = 'in',
   scrollTimer;
+let review = { status: 'missing', items: [] };
 let dataHealth,
   requestGeneration = 0,
   reader,
@@ -158,7 +160,7 @@ function navPanel() {
     menu.push(library.projects.get(activeProject));
   left.innerHTML = `<a href="/" class="brand" title="返回 FlowDesk 工作台">${logo}<b>FlowDesk</b><span>知识库</span></a>
   ${button('search', ic('search', 16) + '<span>搜索知识</span><kbd>⌘ K</kbd>', 'finder')}
-  <div class="group">${nav({ page: 'home' }, 'home', '知识首页')}${nav({ page: 'topics' }, 'layers', '所有主题')}${nav({ page: 'library' }, 'stack', '资料库')}${nav({ page: 'review' }, 'flag', '待核对', library.pending.length)}${nav({ page: 'history' }, 'archive', '历史资料')}</div>
+  <div class="group">${nav({ page: 'home' }, 'home', '知识首页')}${nav({ page: 'topics' }, 'layers', '所有主题')}${nav({ page: 'library' }, 'stack', '资料库')}${nav({ page: 'review' }, 'flag', '待核对', library.pending.length + review.items.length)}${nav({ page: 'history' }, 'archive', '历史资料')}</div>
   <div class="group"><div class="navlabel">${pageLink('projects', '项目空间')}</div>
   ${menu
     .map(
@@ -262,7 +264,7 @@ function projectPage() {
   const pending = p.docs.filter((d) => d.warnings.length);
   const section = state.category || (p.topics.length ? 'topics' : 'docs');
   const secondary =
-    section === 'review' ? reviewList(pending) : feed(section === 'topics' ? p.topics : p.docs);
+    section === 'review' ? '<div id="wiki-review"></div>' + reviewList(pending) : feed(section === 'topics' ? p.topics : p.docs);
   const green = library.indexed.indexOf(p) % 2 === 0;
   return `<div class="projectHero ${green ? 'green' : 'violet'}">${cover(green ? 'field' : 'layers')}<div class="kicker">${ic('folder', 16)}项目空间</div><h1>${esc(p.name)}</h1><p>${esc(p.card?.summary || `${p.docs.length} 份关联资料`)}</p></div>
    <div class="project-tabs">${tabs(
@@ -270,7 +272,7 @@ function projectPage() {
      [
        ['topics', '主题导读 ' + p.topics.length],
        ['docs', '资料 ' + p.docs.length],
-       ['review', '待核对 ' + pending.length],
+       ['review', '待核对 ' + (pending.length + reviewItems(review, p.name).length)],
      ],
      section
    )}${p.card ? open(p.card.path, '项目卡' + ic('right', 15), 'textLink') : ''}</div>
@@ -288,11 +290,15 @@ function reviewList(items) {
    <p>${esc(n.reviewReason || n.warnings.slice(1).join(' · '))}</p><span class="textLink">阅读并核对 ${ic('arrow', 14)}</span>`,
         'issue'
       )}</div>`,
-    '这个范围内暂时没有核对提示。'
+    '当前范围暂无结构提示。'
   );
 }
 function projectSelector() {
-  return `<select id="project-select" aria-label="按项目筛选" class="jump"><option value="">全部项目</option>${library.indexed.map((p) => `<option ${state.project === p.name ? 'selected' : ''} value="${esc(p.name)}">${esc(p.name)}</option>`).join('')}</select>`;
+  const names = new Set(library.indexed.map(p => p.name));
+  if (state.page === 'review') {
+    for (const item of review.items) for (const name of item.subjects ?? [item.project]) names.add(name);
+  }
+  return `<select id="project-select" aria-label="按项目筛选" class="jump"><option value="">全部项目</option>${[...names].map((name) => `<option ${state.project === name ? 'selected' : ''} value="${esc(name)}">${esc(name)}</option>`).join('')}</select>`;
 }
 function collection() {
   let rows;
@@ -332,11 +338,14 @@ function collection() {
   if (state.page === 'library')
     markup += `<div class="project-tabs">${tabs('category', Object.entries(groupTitle), 'current')}</div>`;
   if (state.tag) markup += link({ ...state, tag: '' }, '#' + esc(state.tag) + ' ×', 'toolbtn');
-  markup += `<form class="librarySearch"><input type="search" name="query" placeholder="标题、摘要、标签或项目" aria-label="在列表内搜索" value="${esc(state.query)}">${button('filter', '筛选', 'toolbtn')}${state.query ? link({ ...state, query: '' }, '清除', 'bare') : ''}<small>${filtered(rows, state.query).length} 份</small></form>`;
+  const count = filtered(rows, state.query).length;
+  const total = state.page === 'review' ? count + reviewItems(review, state.project, state.query).length : count;
+  markup += `<form class="librarySearch"><input type="search" name="query" placeholder="标题、摘要、标签或项目" aria-label="在列表内搜索" value="${esc(state.query)}">${button('filter', '筛选', 'toolbtn')}${state.query ? link({ ...state, query: '' }, '清除', 'bare') : ''}<small>${total} ${state.page === 'review' ? '项' : '份'}</small></form>`;
   if (state.page === 'review') {
     const pending = filtered(rows, state.query);
     return (
       markup +
+      '<div id="wiki-review"></div>' +
       reviewList(pending.slice(0, offset)) +
       (pending.length > offset ? button('more', '查看更多', 'toolbtn full') : '')
     );
@@ -496,6 +505,12 @@ function render(restore = 0) {
       ? `<div class="banner amber">${esc(dataHealth?.detail || '部分来源不可用，请核对范围。')}</div>`
       : '';
   main.innerHTML = `<div class="paper">${sourceBadge}${state.page === 'note' ? (n ? '<p class="empty">正在读取原文…</p>' : recover('未在知识目录中找到这份资料。')) : indexPage()}</div>`;
+  const slot = main.querySelector('#wiki-review');
+  if (slot) renderReview(slot, review, reviewItems(review, state.project, state.query), {
+    canOpen: ref => library.records.has(split(ref).path),
+    open: ref => navigate(split(ref)),
+    notify,
+  });
   main.scrollTop = restore;
   renderPanel(!!fixed);
   if (state.page !== 'note' || !n) return;
@@ -792,11 +807,21 @@ async function load(refresh = false) {
     if (!Array.isArray(data?.documents) || data.source?.status === 'unavailable')
       throw Error('知识来源不可用，请检查笔记目录。');
     library = buildLibrary(data.documents);
+    const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+    review = { status: local ? 'loading' : 'remote', items: [] };
     dataHealth = data.source;
     right.replaceChildren();
     if (fixed && !library.records.has(fixed)) fixed = '';
     render(refresh ? main.scrollTop : 0);
     if (refresh) notify('目录已刷新');
+    // Reading the optional local report cannot block the directory or the Markdown reader.
+    if (local) {
+      const report = await request('/api/knowledge/review').catch(() => ({ status: 'unavailable', items: [] }));
+      if (generation !== loadId) return;
+      review = report;
+      if (state.page === 'review' || state.page === 'space') render(main.scrollTop);
+      else navPanel();
+    }
   } catch (error) {
     if (generation !== loadId) return;
     requestGeneration++;

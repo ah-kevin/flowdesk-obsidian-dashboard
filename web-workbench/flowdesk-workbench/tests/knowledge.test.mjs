@@ -210,6 +210,7 @@ test(
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       env: {
         ...process.env,
+        FLOWDESK_STATE_HOME: join(here, 'state'),
         FLOWDESK_WORKBENCH_VAULT: vault,
         FLOWDESK_WORKBENCH_REVIEW_DATA: dataDir,
         FLOWDESK_WORKBENCH_PORT: '0',
@@ -246,6 +247,8 @@ test(
     const detailRoute = '/api/knowledge/note?path=' + encodeURIComponent(main);
     for (const path of [
       '/api/knowledge',
+      '/api/knowledge/review',
+      '/knowledge-review.mjs',
       detailRoute,
       '/knowledge.css',
       '/knowledge.js',
@@ -259,7 +262,7 @@ test(
     assert.equal(pair.status, 200);
     const cookie = pair.headers.get('set-cookie').split(';', 1)[0];
     const headers = { cookie, 'sec-fetch-site': 'same-origin' };
-    for (const path of ['/api/knowledge?refresh=1', detailRoute, '/knowledge']) {
+    for (const path of ['/api/knowledge?refresh=1', '/api/knowledge/review', detailRoute, '/knowledge']) {
       assert.equal(
         (await get(path, { headers: { ...headers, 'sec-fetch-site': 'cross-site' } })).status,
         403
@@ -269,6 +272,11 @@ test(
         403
       );
     }
+    const review = '/api/knowledge/review';
+    assert.deepEqual(await (await get(review, { headers })).json(), { status: 'missing', items: [] });
+    assert.equal((await get(review + '?vault=outside', { headers })).status, 400);
+    assert.equal((await get(review, { headers, method: 'POST' })).status, 405);
+    assert.equal((await get(review, { headers: { ...headers, 'sec-fetch-site': 'same-site' } })).status, 403);
     const response = await get('/api/knowledge?refresh=1', { headers });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');

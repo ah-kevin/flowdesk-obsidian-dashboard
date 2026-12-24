@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from 'util';
-import { ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
+import { FileSystemAdapter, ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
+import { checkedReviewPath, readWikiReview, type ReviewItem, type WikiReview } from '../web-workbench/flowdesk-workbench/wiki-review.mjs';
+import { renderReview, reviewItems } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
+import { headingRange } from './knowledge-reader';
 import { projectBacklinks } from './knowledge-links';
 import { projectCover } from './doc-hub-cover';
 import { knowledgeSpace, matchingDocs, page, readingEntries, readingGroups, type KnowledgePage, type ProjectSection } from './knowledge-navigation';
@@ -64,6 +67,7 @@ export class DocHubView extends ItemView {
   private selectedPath = '';
   private projectColors = new Map<string, number>();
   private projectMenuOpen = false;
+  private review: WikiReview = { status: 'missing', items: [] };
   private warnings = new Map<string, string[]>();
   private loading = true;
   private lastRefreshDay = '';
@@ -120,6 +124,14 @@ export class DocHubView extends ItemView {
   /** 实时读取三个目录及其子目录的 Markdown；摘要缺失时读正文，并按 mtime 缓存。 */
   private async reload(): Promise<void> {
     const generation = ++this.generation;
+    const { adapter } = this.app.vault;
+    if (adapter instanceof FileSystemAdapter) {
+      void readWikiReview(adapter.getBasePath()).then(report => {
+        if (this.closed || generation !== this.generation || isDeepStrictEqual(report, this.review)) return;
+        this.review = report;
+        if (!this.loading) this.renderBody();
+      });
+    }
     const files: TFile[] = [];
     const collect = (dir: TFolder) => {
       for (const child of dir.children) {
@@ -321,14 +333,22 @@ export class DocHubView extends ItemView {
   /** 项目筛选菜单：沿用视觉风格菜单的外观与键盘交互；筛选行每次重绘，所以展开状态单独记在 projectMenuOpen 里。 */
   private renderProjectMenu(parent: HTMLElement, projects: ProjectGroup[], total: number): void {
     const wrap = parent.createDiv({ cls: 'fd-dochub-project-wrap' });
+    const counts = new Map(projects.map(group => [group.name, group.docs.length]));
+    if (this.tab === 'review') {
+      for (const item of this.candidates()) {
+        for (const name of item.subjects ?? [item.project]) counts.set(name, (counts.get(name) ?? 0) + 1);
+        total++;
+      }
+    }
     const current = this.filter.project;
     const trigger = wrap.createEl('button', { cls: `fd-dochub-chip fd-dochub-project-trigger${current ? ' is-on' : ''}`, attr: { type: 'button', title: '按项目筛选', 'aria-haspopup': 'menu', 'aria-expanded': String(this.projectMenuOpen) } });
-    trigger.createSpan({ cls: 'fd-dochub-project-label', text: current ?? `全部项目（${projects.length}）` });
+    trigger.createSpan({ cls: 'fd-dochub-project-label', text: current ?? `全部项目（${counts.size}）` });
     trigger.createSpan({ cls: 'fd-dochub-ticon fd-dochub-chevron', attr: { 'aria-hidden': 'true' } });
     const menu = wrap.createDiv({ cls: `fd-dochub-menu is-project${this.projectMenuOpen ? ' is-open' : ''}`, attr: { role: 'menu', 'aria-label': '按项目筛选' } });
     const heading = menu.createDiv({ cls: 'fd-dochub-menu-heading', attr: { role: 'presentation' } });
-    heading.createSpan({ text: '按项目筛选' }); heading.createSpan({ text: `${projects.length} 个项目` });
-    const entries: Array<[string, string, number]> = [['', '全部项目', total], ...projects.map((group): [string, string, number] => [group.name, group.name, group.docs.length])];
+    heading.createSpan({ text: '按项目筛选' }); heading.createSpan({ text: `${counts.size} 个项目` });
+    const entries: Array<[string, string, number]> = [['', '全部项目', total]];
+    for (const [name, count] of counts) entries.push([name, name, count]);
     for (const [value, name, count] of entries) {
       const on = (current ?? '') === value;
       const option = menu.createEl('button', { cls: 'fd-dochub-option', attr: { type: 'button', role: 'menuitemradio', 'aria-checked': String(on), tabindex: '-1', 'data-project': value } });
@@ -538,7 +558,8 @@ export class DocHubView extends ItemView {
     const nav = (tab: DocHubTab, icon: string, label = TITLES[tab]) => {
       const link = this.button(tabs, 'nav-item', label, () => this.navigate(page(tab)), icon);
       if (this.tab === tab) link.setAttr('aria-current', 'page');
-      if (tab === 'review' && space.pending.length) link.createSpan({ cls: 'fd-knowledge-total', text: String(space.pending.length) });
+      const count = space.pending.length + this.review.items.length;
+      if (tab === 'review' && count) link.createSpan({ cls: 'fd-knowledge-total', text: String(count) });
       return link;
     };
     nav('home', 'house');
@@ -570,6 +591,42 @@ export class DocHubView extends ItemView {
     tabs.scrollTop = top;
   }
 
+  private candidates(project?: string): ReviewItem[] {
+    const { kind, query, sharedOnly } = this.filter;
+    const items = reviewItems(this.review, project, query);
+    if (kind === 'all' && !sharedOnly) return items;
+    const paths = new Set(this.docs.filter(doc => (kind === 'all' || doc.kind === kind)
+      && (!sharedOnly || doc.projects.length > 1)).map(doc => doc.path));
+    return items.filter(item => item.target && paths.has(item.target));
+  }
+
+  private showReview(items: ReviewItem[]): void {
+    renderReview(this.els.list, this.review, items, {
+      canOpen: ref => this.app.vault.getAbstractFileByPath(ref.split('#')[0]) instanceof TFile,
+      open: ref => void this.openReviewNote(ref),
+      notify: message => new Notice(message),
+    });
+  }
+
+  private async openReviewNote(ref: string): Promise<void> {
+    const { vault, workspace, metadataCache } = this.app;
+    try {
+      if (!(vault.adapter instanceof FileSystemAdapter)) throw Error();
+      const path = await checkedReviewPath(vault.adapter.getBasePath(), ref);
+      const file = vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile) || file.path !== path || this.closed) throw Error();
+      const anchor = ref.slice(path.length + 1);
+      const range = anchor && headingRange(metadataCache.getFileCache(file)?.headings ?? [], anchor);
+      const leaf = workspace.getLeaf('tab');
+      await leaf.openFile(file);
+      if (range && leaf.getViewState().state?.file === path) {
+        leaf.setEphemeralState({ line: range.start.position.start.line, subpath: '#' + anchor });
+      } else if (anchor) new Notice('标题无法唯一定位，已打开整篇原文。');
+    } catch {
+      new Notice('未能核实资料位置，请刷新后重试。');
+    }
+  }
+
   private renderBody(): void {
     const { sub, filters, list, searchBox } = this.els;
     const space = knowledgeSpace(this.docs, this.warnings);
@@ -594,8 +651,15 @@ export class DocHubView extends ItemView {
       review: '打开原文并查看关联依据。已回看只记录阅读日期，不会消除核对提示。',
       history: '只显示已取代或归档的资料。',
     };
-    this.title(TITLES[this.tab], visible.length + ' 份 · ' + hints[this.tab]);
+    const items = this.tab === 'review' ? this.candidates(this.filter.project) : [];
+    const count = this.tab === 'review' ? (visible.length + items.length) + ' 项' : visible.length + ' 份';
+    this.title(TITLES[this.tab], count + ' · ' + hints[this.tab]);
     this.renderFilters(projects, base.length);
+    if (this.tab === 'review') this.showReview(items);
+    if (!visible.length && this.tab === 'review') {
+      this.empty('当前范围暂无结构提示。');
+      return;
+    }
     if (!visible.length) {
       this.empty(this.tab === 'pinned' ? '没有匹配的收藏。点击资料旁的书签即可置顶。' : '没有匹配的资料，可切换项目或清除筛选。');
       return;
@@ -742,7 +806,8 @@ export class DocHubView extends ItemView {
     };
     tab('topics', guides.length ? '主题导读' : '阅读入口', guides.length || entries.length);
     tab('docs', '资料', current.length);
-    tab('review', '待核对', pending.length);
+    const items = reviewItems(this.review, name);
+    tab('review', '待核对', pending.length + items.length);
     const file = this.projectFile(name);
     if (file) {
       this.button(bar, 'link', '项目卡', () => {
@@ -751,8 +816,9 @@ export class DocHubView extends ItemView {
       if (this.onRelations) this.iconButton(bar, 'panel-right', '查看项目关联', () => this.onRelations?.(file));
     }
     if (this.location.section === 'review') {
+      this.showReview(items);
       this.rows(list, pending, 'review');
-      if (!pending.length) this.empty('该项目没有待核对的当前资料。');
+      if (!pending.length) this.empty('该项目暂无结构提示。');
     } else if (this.location.section === 'docs') {
       this.rows(list, current, 'library');
       if (!current.length) this.empty('该项目没有当前资料。');
