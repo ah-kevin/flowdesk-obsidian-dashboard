@@ -25,11 +25,32 @@ const TITLES: Record<DocHubTab, string> = {
 
 export interface DocHubHost { prefs(): unknown; savePrefs(prefs: DocHubPrefs): Promise<void> }
 
+export interface HubContext {
+  project: string | null;
+  path: string | null;
+  // A project without a card can only show its own indexed notes.
+  documents?: ReadonlySet<string>;
+}
+
+export function mainLeaf(workspace: Workspace): WorkspaceLeaf | null {
+  const active = workspace.activeLeaf;
+  if (active && active.getRoot?.() === workspace.rootSplit) return active;
+  return workspace.getMostRecentLeaf?.(workspace.rootSplit) ?? null;
+}
+
+export function currentHub(workspace: Workspace): DocHubView | undefined {
+  const leaf = mainLeaf(workspace);
+  return leaf?.view instanceof DocHubView && leaf.getRoot() === workspace.rootSplit ? leaf.view : undefined;
+}
+
 export async function openDocHub(workspace: Workspace): Promise<void> {
   const existing = workspace.getLeavesOfType(DOC_HUB_VIEW_TYPE)[0];
   const leaf = existing ?? workspace.getLeaf('tab');
   if (!existing) await leaf.setViewState({ type: DOC_HUB_VIEW_TYPE, active: true });
   await workspace.revealLeaf(leaf);
+  // Revealing an existing tab does not necessarily make it the active main view.
+  if (workspace.activeLeaf !== leaf && leaf.getRoot() === workspace.rootSplit &&
+      leaf.view.containerEl.getClientRects().length) workspace.setActiveLeaf(leaf, {focus:true});
 }
 
 export class DocHubView extends ItemView {
@@ -61,6 +82,7 @@ export class DocHubView extends ItemView {
     private readonly host: DocHubHost,
     private readonly atlasPreview: AtlasPreview,
     private readonly onRelations?: (file?: TFile, auto?: boolean) => void,
+    private readonly onContextChange?: () => void,
   ) {
     super(leaf);
     this.prefs = normalizePrefs(host.prefs());
@@ -153,6 +175,7 @@ export class DocHubView extends ItemView {
     this.loading = false;
     this.docs = docs;
     this.renderAll();
+    this.onContextChange?.();
   }
   private async toDoc(file: TFile): Promise<DocHubDoc | null> {
     const meta = fileMetadata(this.app, file);
@@ -387,6 +410,15 @@ export class DocHubView extends ItemView {
     else this.navigate(target);
   }
 
+  get hubContext(): HubContext {
+    const project = this.tab === 'space' ? this.filter.project : undefined;
+    if (!project) return { project: null, path: null };
+    const card = this.projectFile(project);
+    if (card) return { project, path: card.path };
+    const docs = matchingDocs(this.docs, this.location, this.warnings).visible;
+    return { project, path: null, documents: new Set(docs.filter(d => !d.atlas && !isHidden(d)).map(d => d.path)) };
+  }
+
   private projectFile(name: string): TFile | undefined {
     if (/[\\/]/.test(name) || name.startsWith('.')) return;
     const file = this.app.vault.getAbstractFileByPath('Notes/Projects/' + name + '.md');
@@ -418,6 +450,7 @@ export class DocHubView extends ItemView {
     this.renderBody();
     scroll.scrollTop = target.scroll;
     root.focus({ preventScroll: true });
+    this.onContextChange?.();
   }
 
   private find(): void {

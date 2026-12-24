@@ -438,7 +438,7 @@ async function resolveSnapshotEnv(env, configuration, resolver = defaultResolver
 // src/main.ts
 var import_os3 = require("os");
 var path8 = __toESM(require("path"));
-var import_util5 = require("util");
+var import_util6 = require("util");
 
 // src/dashboard-state.ts
 init_define_WORKBENCH_RUNTIME();
@@ -1673,8 +1673,8 @@ function fenceScan(lines) {
   let fence2 = null;
   for (const [index, line] of lines.entries()) {
     outside.push(fence2 === null);
-    const visible = !fence2 && (index === 0 || line.startsWith("\u4E0B\u4E00\u6B65\uFF1A")) ? line.replace(/^(?:进展|完成|下一步)：/, "") : line;
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(visible);
+    const visible2 = !fence2 && (index === 0 || line.startsWith("\u4E0B\u4E00\u6B65\uFF1A")) ? line.replace(/^(?:进展|完成|下一步)：/, "") : line;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(visible2);
     if (!marker) continue;
     if (!fence2) fence2 = { marker: marker[1][0], length: marker[1].length };
     else if (marker[1][0] === fence2.marker && marker[1].length >= fence2.length && !marker[2].trim()) fence2 = null;
@@ -1884,8 +1884,8 @@ function parseQuotedProgress(text3) {
   const events = [];
   let fence2 = null, receipts = false;
   const scan = (line) => {
-    const visible = line.replace(/^(?:进展|完成|下一步)：/, "");
-    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(visible);
+    const visible2 = line.replace(/^(?:进展|完成|下一步)：/, "");
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(visible2);
     if (!match)
       return;
     if (!fence2)
@@ -10555,11 +10555,16 @@ var RepositoryReaderView = class extends import_obsidian2.ItemView {
   }
 };
 
-// src/knowledge-relations-view.ts
+// src/knowledge-sidebar.ts
 init_define_WORKBENCH_RUNTIME();
-var import_obsidian3 = require("obsidian");
+var import_util3 = require("util");
 
-// src/doc-hub-data.ts
+// src/doc-hub-view.ts
+init_define_WORKBENCH_RUNTIME();
+var import_util2 = require("util");
+var import_obsidian4 = require("obsidian");
+
+// src/knowledge-links.ts
 init_define_WORKBENCH_RUNTIME();
 
 // src/knowledge-health.ts
@@ -10633,7 +10638,225 @@ function knowledgeWarnings(app, file) {
   return [...issues];
 }
 
+// src/knowledge-links.ts
+var fields = ["projects", "project", "related", "sources", "supersedes", "superseded_by"];
+var folders = {
+  Projects: "project",
+  Docs: "doc",
+  Plans: "plan",
+  Research: "research"
+};
+function knowledgeKind(path9) {
+  const parts = path9.split("/");
+  if (parts[0] !== "Notes" || parts.length < 3 || parts.some((p) => !p || p.startsWith(".")) || !path9.endsWith(".md"))
+    return;
+  return Object.prototype.hasOwnProperty.call(folders, parts[1]) ? folders[parts[1]] : void 0;
+}
+function knowledgeIndex(app, history) {
+  var _a, _b, _c;
+  const documents = /* @__PURE__ */ new Map();
+  const incoming = /* @__PURE__ */ new Map();
+  const outgoing = /* @__PURE__ */ new Map();
+  let unparsed = 0;
+  const files = app.vault.getMarkdownFiles();
+  for (const file of files) {
+    const kind = knowledgeKind(file.path);
+    if (!kind) continue;
+    const meta = fileMetadata(app, file);
+    if (!meta) {
+      unparsed++;
+      continue;
+    }
+    const historical = isHistorical(file.path, meta);
+    if (historical && !history) continue;
+    const title = typeof meta.title === "string" ? meta.title.trim() : "";
+    documents.set(file.path, {
+      path: file.path,
+      label: title || file.basename,
+      kind,
+      historical,
+      references: [],
+      guide: kind === "doc" && (meta.type === "wiki-topic" || meta.wiki_topic === true),
+      summary: values(meta.summary)[0] || values(meta.description)[0] || ""
+    });
+    incoming.set(file.path, /* @__PURE__ */ new Set());
+    outgoing.set(file.path, /* @__PURE__ */ new Set());
+  }
+  for (const file of files) {
+    const path9 = file.path;
+    const node = documents.get(path9);
+    if (!node) continue;
+    const meta = (_a = app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
+    for (const field of fields) {
+      for (const value of values(meta == null ? void 0 : meta[field])) {
+        const link2 = localReference(value);
+        if (!link2) continue;
+        const target = (_b = app.metadataCache.getFirstLinkpathDest(link2.ref, path9)) == null ? void 0 : _b.path;
+        if (!target || path9 === target || !documents.has(target)) continue;
+        const key = field === "project" ? "projects" : field;
+        if (node.references.some((r) => r.field === key && r.path === target && r.anchor === link2.anchor))
+          continue;
+        node.references.push({ path: target, anchor: link2.anchor, field: key });
+        incoming.get(target).add(path9);
+        outgoing.get(path9).add(target);
+      }
+    }
+    for (const target of Object.keys((_c = app.metadataCache.resolvedLinks[path9]) != null ? _c : {})) {
+      if (path9 === target || !documents.has(target)) continue;
+      outgoing.get(path9).add(target);
+      incoming.get(target).add(path9);
+    }
+  }
+  return { documents, incoming, outgoing, unparsed };
+}
+function projectBacklinks(app) {
+  var _a, _b;
+  const names = /* @__PURE__ */ new Map();
+  for (const file of app.vault.getMarkdownFiles()) {
+    if (knowledgeKind(file.path) !== "project") continue;
+    const metadata = fileMetadata(app, file);
+    if (!metadata || isHistorical(file.path, metadata)) continue;
+    const name = file.basename.normalize("NFC");
+    names.set(name, names.has(name) ? null : file.path);
+  }
+  const byDocument = /* @__PURE__ */ new Map();
+  for (const [name, path9] of names) {
+    if (!path9) continue;
+    for (const target of Object.keys((_a = app.metadataCache.resolvedLinks[path9]) != null ? _a : {})) {
+      const kind = knowledgeKind(target);
+      if (!kind || kind === "project") continue;
+      const owners = (_b = byDocument.get(target)) != null ? _b : [];
+      owners.push(name);
+      byDocument.set(target, owners);
+    }
+  }
+  return byDocument;
+}
+function neighbors(index, path9) {
+  var _a, _b;
+  return /* @__PURE__ */ new Set([...(_a = index.incoming.get(path9)) != null ? _a : [], ...(_b = index.outgoing.get(path9)) != null ? _b : []]);
+}
+function readingLinks(index, path9, history) {
+  const current = index.documents.get(path9);
+  const visible2 = (p) => {
+    var _a;
+    return history || !((_a = index.documents.get(p)) == null ? void 0 : _a.historical);
+  };
+  const incoming = [...index.incoming.get(path9)].filter(visible2);
+  const outgoing = [...index.outgoing.get(path9)].filter(visible2);
+  const direct = [.../* @__PURE__ */ new Set([...incoming, ...outgoing])];
+  const guides = direct.filter((p) => {
+    var _a;
+    return (_a = index.documents.get(p)) == null ? void 0 : _a.guide;
+  });
+  const related = current.references.filter((r) => r.field === "related" && visible2(r.path));
+  for (const target of guides) {
+    if (!related.some((r) => r.path === target)) related.push({ field: "related", path: target, anchor: "" });
+  }
+  const replacements = current.references.filter((r) => r.field === "superseded_by");
+  const previous = current.references.filter((r) => r.field === "supersedes");
+  for (const source of index.incoming.get(path9)) {
+    for (const ref of index.documents.get(source).references) {
+      if (ref.path !== path9 || ref.field !== "supersedes" && ref.field !== "superseded_by") continue;
+      const group = ref.field === "supersedes" ? replacements : previous;
+      if (!group.some((r) => r.path === source)) group.push({ field: ref.field, path: source, anchor: "" });
+    }
+  }
+  return {
+    incoming,
+    outgoing,
+    direct,
+    related,
+    replacements,
+    previous,
+    projects: current.references.filter(
+      (r) => {
+        var _a;
+        return r.field === "projects" && ((_a = index.documents.get(r.path)) == null ? void 0 : _a.kind) === "project";
+      }
+    ),
+    sources: current.references.filter((r) => r.field === "sources"),
+    secondLevel() {
+      const seen = /* @__PURE__ */ new Set([path9, ...direct]);
+      const result = [];
+      for (const first of direct)
+        for (const next of neighbors(index, first)) {
+          if (!seen.has(next) && visible2(next)) {
+            seen.add(next);
+            result.push(next);
+          }
+        }
+      return result;
+    }
+  };
+}
+
+// src/doc-hub-cover.ts
+init_define_WORKBENCH_RUNTIME();
+function projectCover(parent, terrain) {
+  const svg = parent.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "fd-knowledge-art");
+  svg.setAttribute("viewBox", "0 0 222 146");
+  svg.setAttribute("aria-hidden", "true");
+  function path9(d, opacity = 1, fill = "none", width = 1.2) {
+    const line = parent.ownerDocument.createElementNS(svg.namespaceURI, "path");
+    line.setAttribute("d", d);
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", String(width));
+    line.setAttribute("opacity", String(opacity));
+    line.setAttribute("fill", fill);
+    svg.appendChild(line);
+  }
+  if (terrain) {
+    path9("M-2 132Q43 60 122 81T244 44V152H-2", 0.08, "currentColor", 0);
+    path9("M157 39a19 19 0 1 0 38 0a19 19 0 1 0 -38 0", 0.18, "currentColor", 0);
+    path9(
+      "M76 86V60l22-16 22 16v23M70 63l28-23 27 23M98 40h33l23 21h-31M153 61v24m-66 0V66h19v17M87 66l19 17m0-17L87 85M126 68h8v9h-8zM142 68h5v9h-5z"
+    );
+    path9(
+      "M58 88V51a8 8 0 0 1 16 0v6m-16-3h16M60 44l6-6 6 6M58 64h15M57 79h17M170 99V61l-9 20h5l-9 10h25l-8-10h5l-9-20M191 98V70l-9 20h18l-9-20",
+      0.85
+    );
+    path9("M15 99Q55 61 104 84T231 80 M0 116Q63 70 160 97Q192 106 240 79", 0.55);
+    for (let i = 0; i < 8; i++) {
+      path9(`M${-12 + i * 6} 140 Q${70 + i * 6} ${43 + i * 10} 222 ${116 + i * 4}`, 0.86 - i * 0.063);
+      path9(`M${60 + i * 19} 147 Q${96 + i * 15} 100 222 ${81 + i * 7}`, 0.51);
+    }
+  } else {
+    path9(
+      "M8 110L87 68M60 141l47-24M169 29l52-26M182 66l37-18M42 60l-18 9v12M210 71v14l-13 7M83 27v-9l13-6M152 119l18 10v11",
+      0.55
+    );
+    for (const y of [100, 79, 57]) {
+      path9(`M52 ${y}l69 36 70-36v7l-70 36-69-36z`, 0.6, "var(--cover-shadow)");
+      path9(`M52 ${y}l69-36 70 36-70 36z`, 0.95, "var(--cover-paper)");
+      path9(`M63 ${y}l58-30 59 30-59 30z`, 0.45);
+    }
+    path9(
+      "M96 51l18-9 9 5-18 9 14 7-9 5-24-12ZM126 48l16 8-25 13M134 60l10 5-24 13",
+      0.9,
+      "var(--cover-shadow)"
+    );
+    for (const [x, y] of [
+      [52, 57],
+      [121, 21],
+      [191, 57],
+      [121, 93],
+      [24, 82],
+      [210, 68],
+      [99, 10]
+    ]) {
+      path9(`M${x - 3.5} ${y}a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0`, 1, "var(--cover-paper)");
+    }
+  }
+  parent.appendChild(svg);
+}
+
+// src/knowledge-navigation.ts
+init_define_WORKBENCH_RUNTIME();
+
 // src/doc-hub-data.ts
+init_define_WORKBENCH_RUNTIME();
 var DOC_HUB_KIND_LABELS = { doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814", atlas: "\u56FE\u96C6" };
 var DOC_HUB_FOLDERS = { "Notes/Docs": "doc", "Notes/Plans": "plan", "Notes/Research": "research" };
 var UNLINKED_PROJECT = "\u672A\u5173\u8054\u9879\u76EE";
@@ -10801,690 +11024,7 @@ function resolveKey(key, typing, modified) {
   return null;
 }
 
-// src/knowledge-links.ts
-init_define_WORKBENCH_RUNTIME();
-var fields = ["projects", "project", "related", "sources", "supersedes", "superseded_by"];
-var folders = {
-  Projects: "project",
-  Docs: "doc",
-  Plans: "plan",
-  Research: "research"
-};
-function knowledgeKind(path9) {
-  const parts = path9.split("/");
-  if (parts[0] !== "Notes" || parts.length < 3 || parts.some((p) => !p || p.startsWith(".")) || !path9.endsWith(".md"))
-    return;
-  return Object.prototype.hasOwnProperty.call(folders, parts[1]) ? folders[parts[1]] : void 0;
-}
-function knowledgeIndex(app, history) {
-  var _a, _b, _c;
-  const documents = /* @__PURE__ */ new Map();
-  const incoming = /* @__PURE__ */ new Map();
-  const outgoing = /* @__PURE__ */ new Map();
-  let unparsed = 0;
-  const files = app.vault.getMarkdownFiles();
-  for (const file of files) {
-    const kind = knowledgeKind(file.path);
-    if (!kind) continue;
-    const meta = fileMetadata(app, file);
-    if (!meta) {
-      unparsed++;
-      continue;
-    }
-    const historical = isHistorical(file.path, meta);
-    if (historical && !history) continue;
-    const title = typeof meta.title === "string" ? meta.title.trim() : "";
-    documents.set(file.path, {
-      path: file.path,
-      label: title || file.basename,
-      kind,
-      historical,
-      references: [],
-      guide: kind === "doc" && (meta.type === "wiki-topic" || meta.wiki_topic === true),
-      summary: values(meta.summary)[0] || values(meta.description)[0] || ""
-    });
-    incoming.set(file.path, /* @__PURE__ */ new Set());
-    outgoing.set(file.path, /* @__PURE__ */ new Set());
-  }
-  for (const file of files) {
-    const path9 = file.path;
-    const node = documents.get(path9);
-    if (!node) continue;
-    const meta = (_a = app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
-    for (const field of fields) {
-      for (const value of values(meta == null ? void 0 : meta[field])) {
-        const link2 = localReference(value);
-        if (!link2) continue;
-        const target = (_b = app.metadataCache.getFirstLinkpathDest(link2.ref, path9)) == null ? void 0 : _b.path;
-        if (!target || path9 === target || !documents.has(target)) continue;
-        const key = field === "project" ? "projects" : field;
-        if (node.references.some((r) => r.field === key && r.path === target && r.anchor === link2.anchor))
-          continue;
-        node.references.push({ path: target, anchor: link2.anchor, field: key });
-        incoming.get(target).add(path9);
-        outgoing.get(path9).add(target);
-      }
-    }
-    for (const target of Object.keys((_c = app.metadataCache.resolvedLinks[path9]) != null ? _c : {})) {
-      if (path9 === target || !documents.has(target)) continue;
-      outgoing.get(path9).add(target);
-      incoming.get(target).add(path9);
-    }
-  }
-  return { documents, incoming, outgoing, unparsed };
-}
-function projectBacklinks(app) {
-  var _a, _b;
-  const names = /* @__PURE__ */ new Map();
-  for (const file of app.vault.getMarkdownFiles()) {
-    if (knowledgeKind(file.path) !== "project") continue;
-    const metadata = fileMetadata(app, file);
-    if (!metadata || isHistorical(file.path, metadata)) continue;
-    const name = file.basename.normalize("NFC");
-    names.set(name, names.has(name) ? null : file.path);
-  }
-  const byDocument = /* @__PURE__ */ new Map();
-  for (const [name, path9] of names) {
-    if (!path9) continue;
-    for (const target of Object.keys((_a = app.metadataCache.resolvedLinks[path9]) != null ? _a : {})) {
-      const kind = knowledgeKind(target);
-      if (!kind || kind === "project") continue;
-      const owners = (_b = byDocument.get(target)) != null ? _b : [];
-      owners.push(name);
-      byDocument.set(target, owners);
-    }
-  }
-  return byDocument;
-}
-function neighbors(index, path9) {
-  var _a, _b;
-  return /* @__PURE__ */ new Set([...(_a = index.incoming.get(path9)) != null ? _a : [], ...(_b = index.outgoing.get(path9)) != null ? _b : []]);
-}
-function readingLinks(index, path9, history) {
-  const current = index.documents.get(path9);
-  const visible = (p) => {
-    var _a;
-    return history || !((_a = index.documents.get(p)) == null ? void 0 : _a.historical);
-  };
-  const incoming = [...index.incoming.get(path9)].filter(visible);
-  const outgoing = [...index.outgoing.get(path9)].filter(visible);
-  const direct = [.../* @__PURE__ */ new Set([...incoming, ...outgoing])];
-  const guides = direct.filter((p) => {
-    var _a;
-    return (_a = index.documents.get(p)) == null ? void 0 : _a.guide;
-  });
-  const related = current.references.filter((r) => r.field === "related" && visible(r.path));
-  for (const target of guides) {
-    if (!related.some((r) => r.path === target)) related.push({ field: "related", path: target, anchor: "" });
-  }
-  const replacements = current.references.filter((r) => r.field === "superseded_by");
-  const previous = current.references.filter((r) => r.field === "supersedes");
-  for (const source of index.incoming.get(path9)) {
-    for (const ref of index.documents.get(source).references) {
-      if (ref.path !== path9 || ref.field !== "supersedes" && ref.field !== "superseded_by") continue;
-      const group = ref.field === "supersedes" ? replacements : previous;
-      if (!group.some((r) => r.path === source)) group.push({ field: ref.field, path: source, anchor: "" });
-    }
-  }
-  return {
-    incoming,
-    outgoing,
-    direct,
-    related,
-    replacements,
-    previous,
-    projects: current.references.filter(
-      (r) => {
-        var _a;
-        return r.field === "projects" && ((_a = index.documents.get(r.path)) == null ? void 0 : _a.kind) === "project";
-      }
-    ),
-    sources: current.references.filter((r) => r.field === "sources"),
-    secondLevel() {
-      const seen = /* @__PURE__ */ new Set([path9, ...direct]);
-      const result = [];
-      for (const first of direct)
-        for (const next of neighbors(index, first)) {
-          if (!seen.has(next) && visible(next)) {
-            seen.add(next);
-            result.push(next);
-          }
-        }
-      return result;
-    }
-  };
-}
-
-// src/knowledge-reader.ts
-init_define_WORKBENCH_RUNTIME();
-function headingRange(headings, anchor) {
-  const hits = headings.filter((h) => h.heading === anchor);
-  if (hits.length !== 1) return;
-  const start = hits[0];
-  const end = headings.slice(headings.indexOf(start) + 1).find((h) => h.level <= start.level);
-  return { start, end };
-}
-function excerpt2(text3, headings, anchor) {
-  let body2;
-  if (anchor) {
-    const range = headingRange(headings, anchor);
-    if (!range) return "\u672A\u627E\u5230\u552F\u4E00\u5339\u914D\u7684\u6807\u9898\uFF0C\u8BF7\u6253\u5F00\u539F\u6587\u6838\u5BF9\u3002";
-    const { start, end } = range;
-    const title = text3.slice(start.position.start.offset, start.position.end.offset);
-    if (!title.includes(anchor)) return "\u6807\u9898\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6253\u5F00\u539F\u6587\u6838\u5BF9\u3002";
-    body2 = text3.slice(start.position.end.offset, end == null ? void 0 : end.position.start.offset);
-  } else body2 = stripFrontmatter(text3);
-  body2 = body2.trim();
-  if (!body2) return "\u6682\u65E0\u6B63\u6587\uFF0C\u6253\u5F00\u539F\u6587\u67E5\u770B\u3002";
-  return body2.length > 1200 ? body2.slice(0, 1200) + "\u2026" : body2;
-}
-function mountExcerpt(parent, trigger, load) {
-  const pane = parent.createDiv({ cls: "fd-rel-excerpt", attr: { role: "status", tabindex: "0" } });
-  pane.hidden = true;
-  trigger.setAttribute("aria-expanded", "false");
-  let pending = false;
-  trigger.addEventListener("click", async () => {
-    pane.hidden = !pane.hidden;
-    trigger.setAttribute("aria-expanded", String(!pane.hidden));
-    if (pane.hidden || pending) return;
-    pending = true;
-    pane.textContent = "\u6B63\u5728\u8BFB\u53D6\u2026";
-    try {
-      pane.textContent = await load();
-    } catch (e) {
-      pane.textContent = "\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u91CD\u65B0\u5C55\u5F00\u91CD\u8BD5\u6216\u6253\u5F00\u539F\u6587\u3002";
-    } finally {
-      pending = false;
-    }
-  });
-}
-
-// src/knowledge-relations-view.ts
-var RELATIONS_VIEW = "flowdesk-knowledge-relations";
-var kindLabels = { project: "\u9879\u76EE", doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814" };
-function button(parent, title, run, glyph) {
-  const b = parent.createEl("button", { attr: { type: "button", "aria-label": title, title } });
-  if (glyph) (0, import_obsidian3.setIcon)(b, glyph);
-  else b.textContent = title;
-  if (run) b.addEventListener("click", run);
-  return b;
-}
-function section2(parent, label, count) {
-  const group = parent.createDiv({ cls: "fd-rel-group" });
-  const heading2 = group.createEl("strong", { text: label });
-  if (count !== void 0) heading2.createEl("small", { text: String(count) });
-  return group;
-}
-function batch(host, items, limit, show) {
-  items.slice(0, limit).forEach((item) => show(host, item));
-  if (items.length <= limit) return;
-  const more = host.createEl("details");
-  more.createEl("summary", { text: "\u5176\u4F59 " + (items.length - limit) + " \u9879" });
-  more.addEventListener("toggle", () => {
-    if (more.open && more.childElementCount === 1) items.slice(limit).forEach((item) => show(more, item));
-  });
-}
-function openCurrentRelations(app) {
-  var _a;
-  const path9 = (_a = app.workspace.getActiveFile()) == null ? void 0 : _a.path;
-  return openKnowledgeRelations(app, path9 && knowledgeKind(path9) ? path9 : null);
-}
-async function openKnowledgeRelations(app, path9, options = {}) {
-  var _a;
-  try {
-    const { workspace } = app;
-    const existing = workspace.getLeavesOfType(RELATIONS_VIEW).find((leaf2) => leaf2.getRoot() !== workspace.rootSplit);
-    const leaf = (_a = existing != null ? existing : workspace.getRightLeaf(false)) != null ? _a : workspace.getLeaf("tab");
-    if (!existing) await leaf.setViewState({ type: RELATIONS_VIEW, active: true });
-    await workspace.revealLeaf(leaf);
-    if (leaf.view instanceof KnowledgeRelationsView) leaf.view.focusPath(path9, options);
-    else new import_obsidian3.Notice("\u77E5\u8BC6\u5173\u8054\u9762\u677F\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
-  } catch (e) {
-    new import_obsidian3.Notice("\u77E5\u8BC6\u5173\u8054\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
-  }
-}
-var KnowledgeRelationsView = class extends import_obsidian3.ItemView {
-  constructor(leaf, openProject) {
-    super(leaf);
-    this.openProject = openProject;
-    this.center = null;
-    this.anchor = "";
-    this.follow = true;
-    this.history = false;
-    this.disposed = false;
-    this.query = "";
-    this.trail = [];
-    this.direction = "direct";
-  }
-  getViewType() {
-    return RELATIONS_VIEW;
-  }
-  getDisplayText() {
-    return "\u77E5\u8BC6\u5173\u8054";
-  }
-  getIcon() {
-    return "link";
-  }
-  async onOpen() {
-    this.disposed = false;
-    this.contentEl.addClass("fd-relations");
-    const file = this.app.workspace.getActiveFile();
-    if (file && knowledgeKind(file.path)) {
-      this.lastFile = file;
-      this.center = file.path;
-    }
-    this.registerEvent(
-      this.app.workspace.on("file-open", (next) => {
-        if (!next || !knowledgeKind(next.path)) return;
-        this.lastFile = next;
-        if (this.follow && next.path !== this.center) this.focusPath(next.path);
-      })
-    );
-    const refresh = () => {
-      if (this.disposed) return;
-      window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(() => this.render(), 220);
-    };
-    this.registerEvent(
-      this.app.metadataCache.on("resolve", (f) => {
-        if (knowledgeKind(f.path)) refresh();
-      })
-    );
-    this.registerEvent(
-      this.app.metadataCache.on("changed", (f) => {
-        if (knowledgeKind(f.path)) refresh();
-      })
-    );
-    this.registerEvent(
-      this.app.vault.on("rename", (f, previous) => {
-        if (this.center === previous) this.center = f.path;
-        for (const entry2 of this.trail) if (entry2.path === previous) entry2.path = f.path;
-        if (knowledgeKind(previous) || knowledgeKind(f.path)) refresh();
-      })
-    );
-    this.registerEvent(
-      this.app.vault.on("delete", (f) => {
-        if (knowledgeKind(f.path)) refresh();
-      })
-    );
-    this.render();
-  }
-  async onClose() {
-    this.disposed = true;
-    window.clearTimeout(this.timer);
-  }
-  focusPath(path9, options = {}) {
-    var _a, _b, _c;
-    if (!this.follow) {
-      new import_obsidian3.Notice("\u77E5\u8BC6\u5173\u8054\u5DF2\u56FA\u5B9A\uFF0C\u70B9\u51FB\u300C\u5DF2\u56FA\u5B9A\u300D\u6062\u590D\u8DDF\u968F\u3002");
-      return;
-    }
-    this.history = (_a = options.history) != null ? _a : this.history;
-    this.navigate(path9, (_c = (_b = options.anchor) == null ? void 0 : _b.replace(/^#/, "")) != null ? _c : "");
-  }
-  navigate(path9, anchor = "") {
-    if (path9 !== this.center || anchor !== this.anchor) {
-      this.trail.push({
-        path: this.center,
-        anchor: this.anchor,
-        scroll: this.contentEl.scrollTop,
-        query: this.query,
-        direction: this.direction
-      });
-      if (this.trail.length > 20) this.trail.shift();
-    }
-    this.center = path9;
-    this.anchor = anchor;
-    this.query = "";
-    this.direction = "direct";
-    this.contentEl.scrollTop = 0;
-    this.render();
-  }
-  // Obsidian owns View.open() and calls it to attach this view before onOpen().
-  async openNote(path9, anchor = "") {
-    var _a, _b, _c;
-    const { workspace, vault, metadataCache } = this.app;
-    const file = vault.getAbstractFileByPath(path9);
-    if (!(file instanceof import_obsidian3.TFile) || !knowledgeKind(path9)) {
-      new import_obsidian3.Notice("\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
-      return;
-    }
-    const range = anchor && headingRange((_b = (_a = metadataCache.getFileCache(file)) == null ? void 0 : _a.headings) != null ? _b : [], anchor);
-    if (anchor && !range) new import_obsidian3.Notice("\u672A\u627E\u5230\u552F\u4E00\u5339\u914D\u7684\u6807\u9898\uFF0C\u5C06\u6253\u5F00\u6574\u7BC7\u539F\u6587\u3002");
-    try {
-      const existing = workspace.getLeavesOfType("markdown").find((leaf2) => {
-        var _a2;
-        return leaf2.getRoot() === workspace.rootSplit && ((_a2 = leaf2.getViewState().state) == null ? void 0 : _a2.file) === path9;
-      });
-      const leaf = existing != null ? existing : workspace.getLeaf("tab");
-      if (existing) await workspace.revealLeaf(existing);
-      else await leaf.openFile(file);
-      if (range && ((_c = leaf.getViewState().state) == null ? void 0 : _c.file) === path9) {
-        leaf.setEphemeralState({ line: range.start.position.start.line, subpath: "#" + anchor });
-      }
-    } catch (e) {
-      new import_obsidian3.Notice("\u672A\u80FD\u6253\u5F00\u6216\u5B9A\u4F4D\u539F\u6587\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002");
-    }
-  }
-  render() {
-    if (this.disposed) return;
-    const root = this.contentEl;
-    const scroll = root.scrollTop;
-    const previousInput = root.querySelector("input");
-    const searchFocused = !!previousInput && previousInput === root.ownerDocument.activeElement;
-    root.empty();
-    const index = knowledgeIndex(this.app, true);
-    const header = root.createDiv({ cls: "fd-rel-title" });
-    button(
-      header,
-      "\u8FD4\u56DE\u4E0A\u4E00\u4EFD\u8D44\u6599",
-      () => {
-        const entry2 = this.trail.pop();
-        if (!entry2) return;
-        this.center = entry2.path;
-        this.query = entry2.query;
-        this.anchor = entry2.anchor;
-        this.direction = entry2.direction;
-        this.render();
-        root.scrollTop = entry2.scroll;
-      },
-      "arrow-left"
-    ).disabled = !this.trail.length;
-    header.createEl("strong", { text: "\u77E5\u8BC6\u5173\u8054" });
-    const pin = button(
-      header,
-      this.follow ? "\u56FA\u5B9A\u8FD9\u4EFD\u8D44\u6599" : "\u6062\u590D\u8DDF\u968F\u5F53\u524D\u8D44\u6599",
-      () => {
-        var _a, _b;
-        this.follow = !this.follow;
-        const path9 = (_b = (_a = this.app.workspace.getActiveFile()) != null ? _a : this.lastFile) == null ? void 0 : _b.path;
-        if (this.follow && path9 && knowledgeKind(path9) && path9 !== this.center) this.navigate(path9);
-        else this.render();
-      },
-      this.follow ? "locate" : "pin"
-    );
-    pin.createSpan({ text: this.follow ? "\u8DDF\u968F\u4E2D" : "\u5DF2\u56FA\u5B9A" });
-    pin.setAttribute("aria-pressed", String(!this.follow));
-    pin.disabled = this.follow && !this.center;
-    button(
-      header,
-      "\u67E5\u627E\u5168\u90E8\u8D44\u6599",
-      () => {
-        var _a;
-        this.navigate(null);
-        (_a = root.querySelector("input")) == null ? void 0 : _a.focus();
-      },
-      "search"
-    ).disabled = !this.center;
-    if (index.unparsed) root.createDiv({ cls: "fd-rel-muted", text: index.unparsed + " \u4EFD\u8D44\u6599\u5C1A\u672A\u89E3\u6790\u3002" });
-    const node = this.center && index.documents.get(this.center);
-    const file = node && this.app.vault.getAbstractFileByPath(node.path);
-    if (node && file instanceof import_obsidian3.TFile) this.details(root, index, node, file);
-    else if (this.center)
-      root.createDiv({ cls: "fd-rel-warning", text: "\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\u6216\u5C1A\u672A\u89E3\u6790\uFF0C\u8BF7\u8FD4\u56DE\u6216\u67E5\u627E\u5176\u4ED6\u8D44\u6599\u3002" });
-    this.search(root, index, searchFocused);
-    root.scrollTop = scroll;
-  }
-  row(host, node, anchor = "", hint = "") {
-    const label = anchor || node.label;
-    const item = button(host, "\u67E5\u770B\u5173\u8054 \xB7 " + label, () => this.navigate(node.path, anchor), "file-text");
-    item.addClass("fd-rel-row");
-    item.title = node.path;
-    const text3 = item.createSpan();
-    text3.createSpan({ text: label });
-    const detail = [node.historical ? "\u5386\u53F2" : "", hint, anchor ? node.label : node.summary].filter(Boolean).join(" \xB7 ");
-    if (detail) text3.createEl("small", { text: detail });
-    (0, import_obsidian3.setIcon)(item.createSpan(), "chevron-right");
-  }
-  source(host, node, anchor) {
-    var _a, _b;
-    const file = this.app.vault.getAbstractFileByPath(node.path);
-    if (!(file instanceof import_obsidian3.TFile)) return;
-    const group = host.createDiv({ cls: "fd-rel-source" });
-    const row = group.createDiv({ cls: "fd-rel-line" });
-    const label = anchor || node.label;
-    const open2 = button(row, "\u6253\u5F00\u539F\u6587 \xB7 " + label, () => void this.openNote(node.path, anchor), "book-open");
-    open2.addClass("fd-rel-row");
-    const text3 = open2.createSpan();
-    text3.createSpan({ text: label });
-    const range = anchor && headingRange((_b = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.headings) != null ? _b : [], anchor);
-    const position = range ? "\u7B2C " + (range.start.position.start.line + 1) + " \u884C" : anchor ? "\u6807\u9898\u5F85\u6838\u5BF9" : "";
-    text3.createEl("small", {
-      text: [node.historical ? "\u5386\u53F2" : "", anchor ? node.label : kindLabels[node.kind], position].filter(Boolean).join(" \xB7 ")
-    });
-    const expand = button(row, "\u9884\u89C8\u539F\u6587 \xB7 " + label, void 0, "chevron-down");
-    mountExcerpt(group, expand, async () => {
-      var _a2, _b2;
-      if (this.app.vault.getAbstractFileByPath(node.path) !== file) throw Error("file moved");
-      const body2 = await this.app.vault.cachedRead(file);
-      return excerpt2(body2, (_b2 = (_a2 = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a2.headings) != null ? _b2 : [], anchor);
-    });
-  }
-  details(root, index, node, file) {
-    var _a, _b;
-    const links = readingLinks(index, node.path, this.history);
-    const target = (ref) => index.documents.get(ref.path);
-    const cache = this.app.metadataCache.getFileCache(file);
-    const meta = cache == null ? void 0 : cache.frontmatter;
-    const area = root.createDiv({ cls: "fd-rel-focus" });
-    const names = projectsOf(meta != null ? meta : {});
-    if (!names.length && node.kind !== "project")
-      names.push(...(_a = projectBacklinks(this.app).get(node.path)) != null ? _a : []);
-    const caption = [names.join("\u3001"), node.guide ? "\u5BFC\u8BFB" : kindLabels[node.kind]];
-    area.createDiv({ cls: "fd-rel-muted", text: caption.filter(Boolean).join(" / ") });
-    const title = button(area, "\u6253\u5F00\u539F\u6587 \xB7 " + node.label, () => void this.openNote(node.path, this.anchor));
-    title.addClass("fd-rel-open");
-    title.textContent = node.label;
-    (0, import_obsidian3.setIcon)(title.createSpan(), "arrow-up-right");
-    if (this.anchor) area.createDiv({ cls: "fd-rel-muted", text: "# " + this.anchor });
-    const summary = area.createDiv({ cls: "fd-rel-summary", text: node.summary });
-    if (!node.summary)
-      void this.app.vault.cachedRead(file).then((body2) => {
-        summary.textContent = summaryOfBody(stripFrontmatter(body2));
-      }).catch(() => {
-        summary.textContent = "\u6458\u8981\u6682\u4E0D\u53EF\u7528\uFF0C\u70B9\u51FB\u6807\u9898\u67E5\u770B\u539F\u6587\u3002";
-      });
-    const headings = ((_b = cache == null ? void 0 : cache.headings) != null ? _b : []).filter((h) => h.level > 1 || h.heading !== node.label);
-    if (headings.length) {
-      const outline = area.createDiv({ cls: "fd-rel-outline" });
-      batch(outline, headings, 4, (host, h) => {
-        const jump = button(host, h.heading, () => void this.openNote(node.path, h.heading));
-        if (h.heading === this.anchor) jump.setAttribute("aria-current", "location");
-      });
-    }
-    if (node.historical) area.createDiv({ cls: "fd-rel-warning", text: "\u5386\u53F2\u8D44\u6599\uFF0C\u4EC5\u4F9B\u8FFD\u6EAF\u3002" });
-    if ((meta == null ? void 0 : meta.status) === "draft")
-      area.createDiv({ cls: "fd-rel-warning", text: "\u8BBE\u8BA1\u8349\u7A3F\uFF0C\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u5DF2\u7ECF\u5B9E\u65BD\u3002" });
-    const verified = parseReviewed(meta == null ? void 0 : meta.verified_at);
-    const reviewed = parseReviewed(meta == null ? void 0 : meta.reviewed);
-    const dates = [
-      verified && "\u6838\u9A8C\u8BB0\u5F55 " + formatLocalDate(new Date(verified)),
-      reviewed && "\u4E0A\u6B21\u56DE\u770B " + formatLocalDate(new Date(reviewed))
-    ];
-    if (dates.some(Boolean)) area.createDiv({ cls: "fd-rel-muted", text: dates.filter(Boolean).join(" \xB7 ") });
-    if (names.length) {
-      const projects = section2(root, "\u6240\u5C5E\u9879\u76EE");
-      for (const name of names) {
-        const item = button(projects, name, () => {
-          if (this.openProject) this.openProject(name);
-          else {
-            const ref = links.projects.find((r) => r.path.split("/").pop() === name + ".md");
-            if (ref) void this.openNote(ref.path, ref.anchor);
-            else new import_obsidian3.Notice("\u65E0\u6CD5\u5B9A\u4F4D\u9879\u76EE\u5361\u3002");
-          }
-        });
-        item.addClass("fd-rel-project");
-        (0, import_obsidian3.setIcon)(item.createSpan(), "arrow-up-right");
-      }
-    }
-    const list2 = (name, refs) => {
-      if (refs.length)
-        batch(
-          section2(root, name, refs.length),
-          refs,
-          3,
-          (host, ref) => this.row(host, target(ref), ref.anchor)
-        );
-    };
-    list2("\u66FF\u4EE3\u672C\u9875\u7684\u8D44\u6599", links.replacements);
-    list2("\u672C\u9875\u66FF\u4EE3\u7684\u8D44\u6599", links.previous);
-    list2(node.guide ? "\u76F8\u5173\u4E3B\u9898" : "\u76F8\u5173\u5BFC\u8BFB\u4E0E\u8D44\u6599", links.related);
-    const warnings = knowledgeWarnings(this.app, file);
-    if (warnings.length) {
-      const box = section2(root, "\u9700\u8981\u6838\u5BF9").createDiv({ cls: "fd-rel-warning" });
-      for (const text3 of warnings) box.createDiv({ text: text3 });
-    }
-    if (links.sources.length) {
-      batch(
-        section2(root, "\u539F\u6587\u4F9D\u636E", links.sources.length),
-        links.sources,
-        3,
-        (host, ref) => this.source(host, target(ref), ref.anchor)
-      );
-    }
-    const relations = section2(root, "\u7B14\u8BB0\u5F15\u7528");
-    const tabs = relations.createDiv({ cls: "fd-rel-tabs" });
-    const results = relations.createDiv();
-    const show = () => {
-      tabs.empty();
-      results.empty();
-      for (const [key, title2] of [
-        ["direct", "\u76F8\u90BB"],
-        ["incoming", "\u5F15\u7528\u672C\u9875"],
-        ["outgoing", "\u672C\u9875\u6307\u5411"],
-        ["second", "\u4E8C\u5C42"]
-      ]) {
-        const tab = button(tabs, key === "second" ? title2 : title2 + " " + links[key].length, () => {
-          var _a2;
-          this.direction = key;
-          show();
-          (_a2 = tabs.querySelector("[aria-pressed=true]")) == null ? void 0 : _a2.focus({ preventScroll: true });
-        });
-        tab.setAttribute("aria-pressed", String(this.direction === key));
-      }
-      const paths2 = this.direction === "second" ? links.secondLevel() : links[this.direction];
-      if (!paths2.length) results.createDiv({ cls: "fd-rel-muted", text: "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u6B64\u7C7B\u94FE\u63A5\u3002" });
-      batch(results, paths2, 8, (host, path9) => {
-        var _a2, _b2;
-        const mutual = ((_a2 = index.incoming.get(node.path)) == null ? void 0 : _a2.has(path9)) && ((_b2 = index.outgoing.get(node.path)) == null ? void 0 : _b2.has(path9));
-        this.row(host, index.documents.get(path9), "", mutual ? "\u53CC\u5411" : "");
-      });
-    };
-    show();
-  }
-  search(root, index, focused) {
-    const group = section2(root, this.center ? "\u67E5\u627E\u5173\u8054\u8D44\u6599" : "\u5168\u90E8\u77E5\u8BC6\u8D44\u6599");
-    const line = group.createDiv({ cls: "fd-rel-line" });
-    const input = line.createEl("input", {
-      attr: { type: "search", placeholder: "\u641C\u7D22\u6807\u9898\u6216\u8DEF\u5F84", "aria-label": "\u641C\u7D22\u6807\u9898\u6216\u8DEF\u5F84" }
-    });
-    input.value = this.query;
-    button(line, "\u542B\u5386\u53F2", () => {
-      this.history = !this.history;
-      this.render();
-    }).setAttribute("aria-pressed", String(this.history));
-    const results = group.createDiv();
-    const nodes = this.center && index.documents.has(this.center) ? readingLinks(index, this.center, this.history) : null;
-    let scope;
-    const update = () => {
-      results.empty();
-      this.query = input.value;
-      const q = this.query.trim().toLowerCase();
-      if (this.center && !q) return;
-      if (nodes && !scope) scope = /* @__PURE__ */ new Set([...nodes.direct, ...nodes.secondLevel()]);
-      const hits = [...index.documents.values()].filter(
-        (n) => (!scope || scope.has(n.path)) && (this.history || !n.historical) && (n.label + " " + n.path).toLowerCase().includes(q)
-      );
-      results.createDiv({ cls: "fd-rel-muted", text: hits.length + " \u4EFD\u8D44\u6599" });
-      batch(results, hits, 20, (host, node) => this.row(host, node));
-    };
-    input.addEventListener("input", update);
-    input.addEventListener("keydown", (e) => {
-      var _a;
-      if (e.isComposing) return;
-      if (e.key === "Enter") {
-        e.preventDefault();
-        (_a = results.querySelector("button")) == null ? void 0 : _a.click();
-      } else if (e.key === "Escape" && input.value) {
-        e.preventDefault();
-        e.stopPropagation();
-        input.value = "";
-        update();
-      }
-    });
-    update();
-    if (focused) input.focus({ preventScroll: true });
-  }
-};
-
-// src/doc-hub-view.ts
-init_define_WORKBENCH_RUNTIME();
-var import_util2 = require("util");
-var import_obsidian5 = require("obsidian");
-
-// src/doc-hub-cover.ts
-init_define_WORKBENCH_RUNTIME();
-function projectCover(parent, terrain) {
-  const svg = parent.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "fd-knowledge-art");
-  svg.setAttribute("viewBox", "0 0 222 146");
-  svg.setAttribute("aria-hidden", "true");
-  function path9(d, opacity = 1, fill = "none", width = 1.2) {
-    const line = parent.ownerDocument.createElementNS(svg.namespaceURI, "path");
-    line.setAttribute("d", d);
-    line.setAttribute("stroke", "currentColor");
-    line.setAttribute("stroke-width", String(width));
-    line.setAttribute("opacity", String(opacity));
-    line.setAttribute("fill", fill);
-    svg.appendChild(line);
-  }
-  if (terrain) {
-    path9("M-2 132Q43 60 122 81T244 44V152H-2", 0.08, "currentColor", 0);
-    path9("M157 39a19 19 0 1 0 38 0a19 19 0 1 0 -38 0", 0.18, "currentColor", 0);
-    path9(
-      "M76 86V60l22-16 22 16v23M70 63l28-23 27 23M98 40h33l23 21h-31M153 61v24m-66 0V66h19v17M87 66l19 17m0-17L87 85M126 68h8v9h-8zM142 68h5v9h-5z"
-    );
-    path9(
-      "M58 88V51a8 8 0 0 1 16 0v6m-16-3h16M60 44l6-6 6 6M58 64h15M57 79h17M170 99V61l-9 20h5l-9 10h25l-8-10h5l-9-20M191 98V70l-9 20h18l-9-20",
-      0.85
-    );
-    path9("M15 99Q55 61 104 84T231 80 M0 116Q63 70 160 97Q192 106 240 79", 0.55);
-    for (let i = 0; i < 8; i++) {
-      path9(`M${-12 + i * 6} 140 Q${70 + i * 6} ${43 + i * 10} 222 ${116 + i * 4}`, 0.86 - i * 0.063);
-      path9(`M${60 + i * 19} 147 Q${96 + i * 15} 100 222 ${81 + i * 7}`, 0.51);
-    }
-  } else {
-    path9(
-      "M8 110L87 68M60 141l47-24M169 29l52-26M182 66l37-18M42 60l-18 9v12M210 71v14l-13 7M83 27v-9l13-6M152 119l18 10v11",
-      0.55
-    );
-    for (const y of [100, 79, 57]) {
-      path9(`M52 ${y}l69 36 70-36v7l-70 36-69-36z`, 0.6, "var(--cover-shadow)");
-      path9(`M52 ${y}l69-36 70 36-70 36z`, 0.95, "var(--cover-paper)");
-      path9(`M63 ${y}l58-30 59 30-59 30z`, 0.45);
-    }
-    path9(
-      "M96 51l18-9 9 5-18 9 14 7-9 5-24-12ZM126 48l16 8-25 13M134 60l10 5-24 13",
-      0.9,
-      "var(--cover-shadow)"
-    );
-    for (const [x, y] of [
-      [52, 57],
-      [121, 21],
-      [191, 57],
-      [121, 93],
-      [24, 82],
-      [210, 68],
-      [99, 10]
-    ]) {
-      path9(`M${x - 3.5} ${y}a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0`, 1, "var(--cover-paper)");
-    }
-  }
-  parent.appendChild(svg);
-}
-
 // src/knowledge-navigation.ts
-init_define_WORKBENCH_RUNTIME();
 function page(tab, filter = {}, section3 = "topics") {
   return {
     tab,
@@ -11519,8 +11059,8 @@ function matchingDocs(docs, { tab, filter }, warnings) {
   if (filter.project && !projects.some((group) => group.name === filter.project)) {
     projects.push({ name: filter.project, docs: [], latest: 0 });
   }
-  const visible = filter.project ? projects.find((group) => group.name === filter.project).docs : base;
-  return { base, projects, visible };
+  const visible2 = filter.project ? projects.find((group) => group.name === filter.project).docs : base;
+  return { base, projects, visible: visible2 };
 }
 function readingGroups(docs) {
   var _a, _b;
@@ -11567,7 +11107,7 @@ function reviewCandidates(docs, warnings) {
 
 // src/atlas-index.ts
 init_define_WORKBENCH_RUNTIME();
-var import_obsidian4 = require("obsidian");
+var import_obsidian3 = require("obsidian");
 
 // src/atlas-data.ts
 init_define_WORKBENCH_RUNTIME();
@@ -11739,7 +11279,7 @@ var AtlasIndex = class {
   }
   projectNames(app) {
     const folder = app.vault.getAbstractFileByPath("Notes/Projects");
-    return folder instanceof import_obsidian4.TFolder ? folder.children.filter((child) => child instanceof import_obsidian4.TFile && child.extension === "md").map((file) => file.basename) : [];
+    return folder instanceof import_obsidian3.TFolder ? folder.children.filter((child) => child instanceof import_obsidian3.TFile && child.extension === "md").map((file) => file.basename) : [];
   }
   /** 项目与标题都取自 artifacts.json 指向的主文档；清单缺失或不可读时只按目录前缀兜底，不阻断。 */
   async contextFor(app, collection, projectNames) {
@@ -11751,7 +11291,7 @@ var AtlasIndex = class {
       if (await app.vault.adapter.exists(manifestPath)) {
         const docPath = manifestDocumentPath(JSON.parse(await app.vault.adapter.read(manifestPath)));
         const file = docPath ? app.vault.getAbstractFileByPath(docPath) : null;
-        if (file instanceof import_obsidian4.TFile) {
+        if (file instanceof import_obsidian3.TFile) {
           const meta = (_a = app.metadataCache.getFileCache(file)) == null ? void 0 : _a.frontmatter;
           if (meta) docProjects = projectsOf(meta);
           doc = { title: typeof (meta == null ? void 0 : meta.title) === "string" && meta.title.trim() ? meta.title.trim() : file.basename, path: file.path };
@@ -11797,7 +11337,7 @@ function renderReferenceLinks(app, parent, references, onNavigate) {
     });
   }
 }
-var ReferencesModal = class extends import_obsidian4.Modal {
+var ReferencesModal = class extends import_obsidian3.Modal {
   constructor(app, title, references) {
     super(app);
     this.title = title;
@@ -11815,13 +11355,13 @@ var ReferencesModal = class extends import_obsidian4.Modal {
 async function showReferences(app, collection, title) {
   const references = await findReferences(app, collection);
   if (!references.length) {
-    new import_obsidian4.Notice("\u6CA1\u6709\u6587\u6863\u5F15\u7528\u8FD9\u4E2A\u56FE\u96C6");
+    new import_obsidian3.Notice("\u6CA1\u6709\u6587\u6863\u5F15\u7528\u8FD9\u4E2A\u56FE\u96C6");
     return;
   }
   new ReferencesModal(app, title, references).open();
 }
 var sizeText = (bytes) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-var ConfirmTrashModal = class extends import_obsidian4.Modal {
+var ConfirmTrashModal = class extends import_obsidian3.Modal {
   constructor(app, title, collection, info, onConfirm) {
     super(app);
     this.title = title;
@@ -11924,18 +11464,30 @@ var TITLES = {
   project: "\u6309\u9879\u76EE",
   space: "\u9879\u76EE\u7A7A\u95F4"
 };
+function mainLeaf(workspace) {
+  var _a, _b, _c;
+  const active = workspace.activeLeaf;
+  if (active && ((_a = active.getRoot) == null ? void 0 : _a.call(active)) === workspace.rootSplit) return active;
+  return (_c = (_b = workspace.getMostRecentLeaf) == null ? void 0 : _b.call(workspace, workspace.rootSplit)) != null ? _c : null;
+}
+function currentHub(workspace) {
+  const leaf = mainLeaf(workspace);
+  return (leaf == null ? void 0 : leaf.view) instanceof DocHubView && leaf.getRoot() === workspace.rootSplit ? leaf.view : void 0;
+}
 async function openDocHub(workspace) {
   const existing = workspace.getLeavesOfType(DOC_HUB_VIEW_TYPE)[0];
   const leaf = existing != null ? existing : workspace.getLeaf("tab");
   if (!existing) await leaf.setViewState({ type: DOC_HUB_VIEW_TYPE, active: true });
   await workspace.revealLeaf(leaf);
+  if (workspace.activeLeaf !== leaf && leaf.getRoot() === workspace.rootSplit && leaf.view.containerEl.getClientRects().length) workspace.setActiveLeaf(leaf, { focus: true });
 }
-var DocHubView = class extends import_obsidian5.ItemView {
-  constructor(leaf, host, atlasPreview, onRelations) {
+var DocHubView = class extends import_obsidian4.ItemView {
+  constructor(leaf, host, atlasPreview, onRelations, onContextChange) {
     super(leaf);
     this.host = host;
     this.atlasPreview = atlasPreview;
     this.onRelations = onRelations;
+    this.onContextChange = onContextChange;
     this.docs = [];
     this.summaries = /* @__PURE__ */ new Map();
     this.location = page("home");
@@ -12019,19 +11571,19 @@ var DocHubView = class extends import_obsidian5.ItemView {
   }
   /** 实时读取三个目录及其子目录的 Markdown；摘要缺失时读正文，并按 mtime 缓存。 */
   async reload() {
-    var _a, _b;
+    var _a, _b, _c;
     const generation = ++this.generation;
     const files = [];
     const collect = (dir) => {
       for (const child of dir.children) {
         if (child.name.startsWith(".")) continue;
-        if (child instanceof import_obsidian5.TFolder) collect(child);
-        else if (child instanceof import_obsidian5.TFile && kindOfPath(child.path)) files.push(child);
+        if (child instanceof import_obsidian4.TFolder) collect(child);
+        else if (child instanceof import_obsidian4.TFile && kindOfPath(child.path)) files.push(child);
       }
     };
     for (const folder of Object.keys(DOC_HUB_FOLDERS)) {
       const dir = this.app.vault.getAbstractFileByPath(folder);
-      if (dir instanceof import_obsidian5.TFolder) collect(dir);
+      if (dir instanceof import_obsidian4.TFolder) collect(dir);
     }
     const docs = (await Promise.all(files.map((file) => this.toDoc(file)))).filter((doc) => !!doc);
     const backlinks = projectBacklinks(this.app);
@@ -12042,22 +11594,22 @@ var DocHubView = class extends import_obsidian5.ItemView {
     try {
       for (const collection of await this.atlasIndex.load(this.app)) {
         const source = collection.documentPath && this.app.vault.getAbstractFileByPath(collection.documentPath);
-        const sourceMeta = source instanceof import_obsidian5.TFile ? fileMetadata(this.app, source) : void 0;
-        if (source instanceof import_obsidian5.TFile && !sourceMeta) {
+        const sourceMeta = source instanceof import_obsidian4.TFile ? fileMetadata(this.app, source) : void 0;
+        if (source instanceof import_obsidian4.TFile && !sourceMeta) {
           unresolved++;
           continue;
         }
         docs.push(buildAtlasDoc({ ...collection, sourceMeta }));
       }
     } catch (error) {
-      new import_obsidian5.Notice(`\u56FE\u96C6\u8BFB\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian4.Notice(`\u56FE\u96C6\u8BFB\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
     const atlasPinned = new Set((_b = this.prefs.atlasPinned) != null ? _b : []);
     for (const doc of docs) if (doc.atlas) doc.pinned = atlasPinned.has(doc.atlas.collection);
     if (this.closed || generation !== this.generation) return;
     const warnings = reviewCandidates(docs, (doc) => {
       const file = this.app.vault.getAbstractFileByPath(doc.path);
-      return file instanceof import_obsidian5.TFile ? knowledgeWarnings(this.app, file) : [];
+      return file instanceof import_obsidian4.TFile ? knowledgeWarnings(this.app, file) : [];
     });
     const projectSummaries = /* @__PURE__ */ new Map();
     for (const name of new Set(docs.flatMap((doc) => doc.projects))) {
@@ -12076,6 +11628,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     this.loading = false;
     this.docs = docs;
     this.renderAll();
+    (_c = this.onContextChange) == null ? void 0 : _c.call(this);
   }
   async toDoc(file) {
     const meta = fileMetadata(this.app, file);
@@ -12241,7 +11794,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
   }
   persistPrefs() {
     this.syncChrome();
-    this.host.savePrefs(this.prefs).catch((error) => new import_obsidian5.Notice(`\u77E5\u8BC6\u4E2D\u5FC3\u8BBE\u7F6E\u672A\u80FD\u4FDD\u5B58\uFF1A${error instanceof Error ? error.message : String(error)}`));
+    this.host.savePrefs(this.prefs).catch((error) => new import_obsidian4.Notice(`\u77E5\u8BC6\u4E2D\u5FC3\u8BBE\u7F6E\u672A\u80FD\u4FDD\u5B58\uFF1A${error instanceof Error ? error.message : String(error)}`));
   }
   renderAll() {
     this.syncChrome();
@@ -12388,7 +11941,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
       if (doc.fullscreenElement === this.els.root) await doc.exitFullscreen();
       else await this.els.root.requestFullscreen();
     } catch (error) {
-      new import_obsidian5.Notice(`\u5168\u5C4F\u5207\u6362\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian4.Notice(`\u5168\u5C4F\u5207\u6362\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   onProject(name) {
@@ -12397,10 +11950,18 @@ var DocHubView = class extends import_obsidian5.ItemView {
     if (!this.els) this.location = target;
     else this.navigate(target);
   }
+  get hubContext() {
+    const project = this.tab === "space" ? this.filter.project : void 0;
+    if (!project) return { project: null, path: null };
+    const card = this.projectFile(project);
+    if (card) return { project, path: card.path };
+    const docs = matchingDocs(this.docs, this.location, this.warnings).visible;
+    return { project, path: null, documents: new Set(docs.filter((d) => !d.atlas && !isHidden(d)).map((d) => d.path)) };
+  }
   projectFile(name) {
     if (/[\\/]/.test(name) || name.startsWith(".")) return;
     const file = this.app.vault.getAbstractFileByPath("Notes/Projects/" + name + ".md");
-    if (!(file instanceof import_obsidian5.TFile) || file.basename !== name) return;
+    if (!(file instanceof import_obsidian4.TFile) || file.basename !== name) return;
     const meta = fileMetadata(this.app, file);
     if (meta && !isHistorical(file.path, meta)) return file;
   }
@@ -12410,6 +11971,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     if (this.previous.length > 60) this.previous.shift();
   }
   move(from, to) {
+    var _a;
     const target = from.pop();
     if (!target) return;
     const { root, scroll, search } = this.els;
@@ -12426,6 +11988,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     this.renderBody();
     scroll.scrollTop = target.scroll;
     root.focus({ preventScroll: true });
+    (_a = this.onContextChange) == null ? void 0 : _a.call(this);
   }
   find() {
     const { root, scroll, search } = this.els;
@@ -12438,7 +12001,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
   }
   button(parent, cls, text3, action, icon) {
     const button2 = parent.createEl("button", { cls: "fd-knowledge-btn fd-knowledge-" + cls, attr: { type: "button" } });
-    if (icon) (0, import_obsidian5.setIcon)(button2.createSpan({ cls: "fd-knowledge-icon" }), icon);
+    if (icon) (0, import_obsidian4.setIcon)(button2.createSpan({ cls: "fd-knowledge-icon" }), icon);
     if (text3) button2.createSpan({ cls: "fd-knowledge-label", text: text3 });
     button2.addEventListener("click", action);
     return button2;
@@ -12458,7 +12021,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     forward.toggleAttribute("disabled", !this.next.length);
     crumb.empty();
     this.button(crumb, "trail", "\u77E5\u8BC6\u5E93", () => this.navigate(page("home")));
-    (0, import_obsidian5.setIcon)(crumb.createSpan({ cls: "fd-knowledge-icon" }), "chevron-right");
+    (0, import_obsidian4.setIcon)(crumb.createSpan({ cls: "fd-knowledge-icon" }), "chevron-right");
     crumb.createEl("strong", { text: this.tab === "space" ? this.filter.project : TITLES[this.tab] });
     const top = tabs.scrollTop;
     tabs.empty();
@@ -12479,7 +12042,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
       const link2 = this.button(tabs, "nav-item", name, () => this.onProject(name));
       link2.addClass(this.tone(name), "is-project");
       link2.title = name;
-      (0, import_obsidian5.setIcon)(link2.createSpan({ cls: "fd-knowledge-icon" }), active ? "chevron-down" : "chevron-right");
+      (0, import_obsidian4.setIcon)(link2.createSpan({ cls: "fd-knowledge-icon" }), active ? "chevron-down" : "chevron-right");
       if (active) {
         link2.setAttr("aria-current", "page");
         const nested = tabs.createDiv({ cls: "fd-knowledge-children" });
@@ -12516,9 +12079,9 @@ var DocHubView = class extends import_obsidian5.ItemView {
       this.renderHome(space);
       return;
     }
-    const { base, visible, projects } = matchingDocs(this.docs, this.location, this.warnings);
+    const { base, visible: visible2, projects } = matchingDocs(this.docs, this.location, this.warnings);
     if (this.tab === "space") {
-      this.renderSpace(visible);
+      this.renderSpace(visible2);
       return;
     }
     const hints = {
@@ -12529,17 +12092,17 @@ var DocHubView = class extends import_obsidian5.ItemView {
       review: "\u6253\u5F00\u539F\u6587\u5E76\u67E5\u770B\u5173\u8054\u4F9D\u636E\u3002\u5DF2\u56DE\u770B\u53EA\u8BB0\u5F55\u9605\u8BFB\u65E5\u671F\uFF0C\u4E0D\u4F1A\u6D88\u9664\u6838\u5BF9\u63D0\u793A\u3002",
       history: "\u53EA\u663E\u793A\u5DF2\u53D6\u4EE3\u6216\u5F52\u6863\u7684\u8D44\u6599\u3002"
     };
-    this.title(TITLES[this.tab], visible.length + " \u4EFD \xB7 " + hints[this.tab]);
+    this.title(TITLES[this.tab], visible2.length + " \u4EFD \xB7 " + hints[this.tab]);
     this.renderFilters(projects, base.length);
-    if (!visible.length) {
+    if (!visible2.length) {
       this.empty(this.tab === "pinned" ? "\u6CA1\u6709\u5339\u914D\u7684\u6536\u85CF\u3002\u70B9\u51FB\u8D44\u6599\u65C1\u7684\u4E66\u7B7E\u5373\u53EF\u7F6E\u9876\u3002" : "\u6CA1\u6709\u5339\u914D\u7684\u8D44\u6599\uFF0C\u53EF\u5207\u6362\u9879\u76EE\u6216\u6E05\u9664\u7B5B\u9009\u3002");
       return;
     }
-    if (this.tab === "project") this.renderProjects(visible);
-    else if (this.tab === "topics") this.renderTopics(visible);
-    else if (this.tab === "pinned") this.rows(list2, pinnedDocs(visible), "saved");
-    else if (this.tab === "review") this.rows(list2, [...visible].sort((a, b) => b.mtime - a.mtime), "review");
-    else this.renderRecent(visible);
+    if (this.tab === "project") this.renderProjects(visible2);
+    else if (this.tab === "topics") this.renderTopics(visible2);
+    else if (this.tab === "pinned") this.rows(list2, pinnedDocs(visible2), "saved");
+    else if (this.tab === "review") this.rows(list2, [...visible2].sort((a, b) => b.mtime - a.mtime), "review");
+    else this.renderRecent(visible2);
   }
   renderFilters(projects, total) {
     var _a;
@@ -12671,12 +12234,12 @@ var DocHubView = class extends import_obsidian5.ItemView {
       return (_a = doc.topics) != null ? _a : [];
     }))].slice(0, 3).join(" \xB7 ");
     const heading2 = parent.createSpan({ cls: "fd-knowledge-name" });
-    (0, import_obsidian5.setIcon)(heading2.createSpan({ cls: "fd-knowledge-icon" }), green ? "leaf" : "layers");
+    (0, import_obsidian4.setIcon)(heading2.createSpan({ cls: "fd-knowledge-icon" }), green ? "leaf" : "layers");
     heading2.createEl("strong", { text: hero ? "\u9879\u76EE\u7A7A\u95F4" : name });
     if (hero) parent.createEl("h1", { text: name });
     const count = docs.filter((doc) => doc.guide).length + " \u7BC7\u5BFC\u8BFB \xB7 " + docs.length + " \u4EFD\u8D44\u6599";
     parent.createSpan({ cls: "fd-knowledge-summary", text: summary || tags || (hero ? count : "\u9879\u76EE\u8D44\u6599") });
-    if (!hero) (0, import_obsidian5.setIcon)(parent.createSpan({ cls: "fd-knowledge-stats", text: count }).createSpan({ cls: "fd-knowledge-icon" }), "arrow-right");
+    if (!hero) (0, import_obsidian4.setIcon)(parent.createSpan({ cls: "fd-knowledge-stats", text: count }).createSpan({ cls: "fd-knowledge-icon" }), "arrow-right");
     parent.title = name;
   }
   renderSpace(docs) {
@@ -12695,7 +12258,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     const file = this.projectFile(name);
     if (file) {
       this.button(bar, "link", "\u9879\u76EE\u5361", () => {
-        void this.app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u9879\u76EE\u5361\u3002"));
+        void this.app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian4.Notice("\u672A\u80FD\u6253\u5F00\u9879\u76EE\u5361\u3002"));
       }, "arrow-up-right");
       if (this.onRelations) this.iconButton(bar, "panel-right", "\u67E5\u770B\u9879\u76EE\u5173\u8054", () => {
         var _a;
@@ -12804,7 +12367,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
           () => markReviewed(this.processor, this.fileOf(doc), /* @__PURE__ */ new Date()),
           () => {
             doc.reviewedAt = (/* @__PURE__ */ new Date()).setHours(0, 0, 0, 0);
-            new import_obsidian5.Notice("\u5DF2\u8BB0\u5F55\u56DE\u770B\u65E5\u671F");
+            new import_obsidian4.Notice("\u5DF2\u8BB0\u5F55\u56DE\u770B\u65E5\u671F");
           }
         ));
       }
@@ -12825,7 +12388,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
             this.els.list.querySelectorAll(".is-picked").forEach((node) => node.removeClass("is-picked"));
             row.addClass("is-picked");
           } catch (error) {
-            new import_obsidian5.Notice("\u65E0\u6CD5\u67E5\u770B\u5173\u8054\uFF1A" + String(error));
+            new import_obsidian4.Notice("\u65E0\u6CD5\u67E5\u770B\u5173\u8054\uFF1A" + String(error));
           }
         });
         pick.addClass("is-picker");
@@ -12839,7 +12402,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     const atlas = doc.atlas;
     const entry2 = (_a = atlas.entryPath) != null ? _a : atlas.pages.length === 1 ? atlas.pages[0].path : null;
     const card = grid.createDiv({ cls: `fd-dochub-card is-atlas${isHidden(doc) ? " is-dim" : ""}${entry2 ? "" : " is-static"}${doc.pinned ? " is-pinned" : ""}`, attr: entry2 ? { role: "link", tabindex: "0", title: entry2 } : { title: doc.title } });
-    if (doc.pinned) (0, import_obsidian5.setIcon)(card.createDiv({ cls: "fd-dochub-pinbadge", attr: { "aria-label": "\u5DF2\u7F6E\u9876", title: "\u5DF2\u7F6E\u9876" } }), "pin");
+    if (doc.pinned) (0, import_obsidian4.setIcon)(card.createDiv({ cls: "fd-dochub-pinbadge", attr: { "aria-label": "\u5DF2\u7F6E\u9876", title: "\u5DF2\u7F6E\u9876" } }), "pin");
     card.createDiv({ cls: "fd-dochub-title", text: doc.title });
     const query = this.filter.query.trim();
     const hits = query ? atlas.pages.filter((page2) => pageMatches(page2, query)) : [];
@@ -12854,7 +12417,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     }
     const meta = card.createDiv({ cls: "fd-dochub-meta" });
     if (isHidden(doc)) meta.createSpan({ cls: "fd-dochub-pill", text: "\u5386\u53F2" });
-    if (entry2) (0, import_obsidian5.setIcon)(meta.createSpan({ cls: "fd-dochub-entrymark", attr: { "aria-label": "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875", title: "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875" } }), "layout-dashboard");
+    if (entry2) (0, import_obsidian4.setIcon)(meta.createSpan({ cls: "fd-dochub-entrymark", attr: { "aria-label": "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875", title: "\u70B9\u5361\u7247\u6253\u5F00\u603B\u89C8\u9875" } }), "layout-dashboard");
     meta.createSpan({ cls: "fd-dochub-pill is-kind", text: DOC_HUB_KIND_LABELS.atlas });
     for (const name of doc.projects.slice(0, 2)) meta.createSpan({ cls: "fd-dochub-pill is-project", text: name });
     meta.createSpan({ cls: "fd-dochub-pill", text: `${atlas.pages.length} \u9875` });
@@ -12863,7 +12426,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
     const refs = actions.createEl("button", { cls: "fd-dochub-action", text: "\u5173\u8054\u6587\u6863", attr: { type: "button", title: "\u54EA\u4E9B\u6587\u6863\u5F15\u7528\u4E86\u8FD9\u4E2A\u56FE\u96C6\uFF0C\u70B9\u51FB\u8DF3\u8F6C" } });
     refs.addEventListener("click", (event) => {
       event.stopPropagation();
-      void showReferences(this.app, atlas.collection, doc.title).catch((error) => new import_obsidian5.Notice(`\u8BFB\u53D6\u5173\u8054\u6587\u6863\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`));
+      void showReferences(this.app, atlas.collection, doc.title).catch((error) => new import_obsidian4.Notice(`\u8BFB\u53D6\u5173\u8054\u6587\u6863\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`));
     });
     const prompt = actions.createEl("button", { cls: "fd-dochub-action", text: "\u590D\u5236\u63D0\u793A\u8BCD", attr: { type: "button", title: "\u590D\u5236\u7ED9 agent \u7684\u63D0\u793A\u8BCD\uFF1A\u8BC4\u4F30\u5E76\u4F18\u5316\u8FD9\u4E2A\u56FE\u96C6\u7684\u7EC4\u7EC7\u65B9\u5F0F" } });
     prompt.addEventListener("click", (event) => {
@@ -12901,9 +12464,9 @@ var DocHubView = class extends import_obsidian5.ItemView {
     const atlas = doc.atlas;
     try {
       await navigator.clipboard.writeText(buildAtlasPrompt({ collection: atlas.collection, project: (_a = doc.projects[0]) != null ? _a : "\u672A\u5173\u8054\u9879\u76EE", title: doc.title, documentPath: atlas.documentPath, entryPath: atlas.entryPath, pages: atlas.pages }));
-      new import_obsidian5.Notice("\u63D0\u793A\u8BCD\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u7ED9 agent \u5373\u53EF");
+      new import_obsidian4.Notice("\u63D0\u793A\u8BCD\u5DF2\u590D\u5236\uFF0C\u7C98\u8D34\u7ED9 agent \u5373\u53EF");
     } catch (error) {
-      new import_obsidian5.Notice(`\u590D\u5236\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian4.Notice(`\u590D\u5236\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   setAtlasPinned(collection, pinned) {
@@ -12922,10 +12485,10 @@ var DocHubView = class extends import_obsidian5.ItemView {
     try {
       if (!await confirmAndTrashCollection(this.app, atlas.collection, doc.title)) return;
       if ((_a = this.prefs.atlasPinned) == null ? void 0 : _a.includes(atlas.collection)) this.setAtlasPinned(atlas.collection, false);
-      new import_obsidian5.Notice(`\u5DF2\u79FB\u5230\u5E9F\u7EB8\u7BD3\uFF1A${doc.title}`);
+      new import_obsidian4.Notice(`\u5DF2\u79FB\u5230\u5E9F\u7EB8\u7BD3\uFF1A${doc.title}`);
       await this.reload();
     } catch (error) {
-      new import_obsidian5.Notice(`\u5220\u9664\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian4.Notice(`\u5220\u9664\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   /** 悬停预览防抖：停留满 HOVER_DELAY 才触发，划过不弹；同一时间只保留一个待触发。 */
@@ -12943,7 +12506,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
   }
   fileOf(doc) {
     const file = this.app.vault.getAbstractFileByPath(doc.path);
-    if (!(file instanceof import_obsidian5.TFile)) throw new Error(`\u672A\u627E\u5230\u6587\u6863\uFF1A${doc.path}`);
+    if (!(file instanceof import_obsidian4.TFile)) throw new Error(`\u672A\u627E\u5230\u6587\u6863\uFF1A${doc.path}`);
     return file;
   }
   /** 写回只经 processFrontMatter；成功后乐观更新本地视图，随后 metadataCache 事件会按真实内容刷新。 */
@@ -12953,7 +12516,7 @@ var DocHubView = class extends import_obsidian5.ItemView {
       apply();
       this.renderBody();
     } catch (error) {
-      new import_obsidian5.Notice(`\u5199\u56DE\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian4.Notice(`\u5199\u56DE\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
     }
   }
   openDoc(doc, newTab, withSources = !!doc.guide) {
@@ -12970,16 +12533,682 @@ var DocHubView = class extends import_obsidian5.ItemView {
       });
       this.els.root.removeClass("drawer-open");
       if (existing) {
-        void workspace.revealLeaf(existing).then(revealSources).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u5207\u6362\u5230\u5DF2\u6253\u5F00\u7684\u6587\u6863\u3002"));
+        void workspace.revealLeaf(existing).then(revealSources).catch(() => new import_obsidian4.Notice("\u672A\u80FD\u5207\u6362\u5230\u5DF2\u6253\u5F00\u7684\u6587\u6863\u3002"));
         return;
       }
       const leaf = workspace.getLeaf("tab");
       void leaf.openFile(file).then(() => {
         if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: true });
         revealSources();
-      }).catch(() => new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
+      }).catch(() => new import_obsidian4.Notice("\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002"));
     } catch (error) {
-      new import_obsidian5.Notice(`\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF1A${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian4.Notice(`\u672A\u80FD\u6253\u5F00\u6587\u6863\uFF1A${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+};
+
+// src/knowledge-relations-view.ts
+init_define_WORKBENCH_RUNTIME();
+var import_obsidian5 = require("obsidian");
+
+// src/knowledge-reader.ts
+init_define_WORKBENCH_RUNTIME();
+function headingRange(headings, anchor) {
+  const hits = headings.filter((h) => h.heading === anchor);
+  if (hits.length !== 1) return;
+  const start = hits[0];
+  const end = headings.slice(headings.indexOf(start) + 1).find((h) => h.level <= start.level);
+  return { start, end };
+}
+function excerpt2(text3, headings, anchor) {
+  let body2;
+  if (anchor) {
+    const range = headingRange(headings, anchor);
+    if (!range) return "\u672A\u627E\u5230\u552F\u4E00\u5339\u914D\u7684\u6807\u9898\uFF0C\u8BF7\u6253\u5F00\u539F\u6587\u6838\u5BF9\u3002";
+    const { start, end } = range;
+    const title = text3.slice(start.position.start.offset, start.position.end.offset);
+    if (!title.includes(anchor)) return "\u6807\u9898\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6253\u5F00\u539F\u6587\u6838\u5BF9\u3002";
+    body2 = text3.slice(start.position.end.offset, end == null ? void 0 : end.position.start.offset);
+  } else body2 = stripFrontmatter(text3);
+  body2 = body2.trim();
+  if (!body2) return "\u6682\u65E0\u6B63\u6587\uFF0C\u6253\u5F00\u539F\u6587\u67E5\u770B\u3002";
+  return body2.length > 1200 ? body2.slice(0, 1200) + "\u2026" : body2;
+}
+function mountExcerpt(parent, trigger, load) {
+  const pane = parent.createDiv({ cls: "fd-rel-excerpt", attr: { role: "status", tabindex: "0" } });
+  pane.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  let pending = false;
+  trigger.addEventListener("click", async () => {
+    pane.hidden = !pane.hidden;
+    trigger.setAttribute("aria-expanded", String(!pane.hidden));
+    if (pane.hidden || pending) return;
+    pending = true;
+    pane.textContent = "\u6B63\u5728\u8BFB\u53D6\u2026";
+    try {
+      pane.textContent = await load();
+    } catch (e) {
+      pane.textContent = "\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u91CD\u65B0\u5C55\u5F00\u91CD\u8BD5\u6216\u6253\u5F00\u539F\u6587\u3002";
+    } finally {
+      pending = false;
+    }
+  });
+}
+
+// src/knowledge-relations-view.ts
+var RELATIONS_VIEW = "flowdesk-knowledge-relations";
+var kindLabels = { project: "\u9879\u76EE", doc: "\u6587\u6863", plan: "\u65B9\u6848", research: "\u8C03\u7814" };
+function button(parent, title, run, glyph) {
+  const b = parent.createEl("button", { attr: { type: "button", "aria-label": title, title } });
+  if (glyph) (0, import_obsidian5.setIcon)(b, glyph);
+  else b.textContent = title;
+  if (run) b.addEventListener("click", run);
+  return b;
+}
+function section2(parent, label, count) {
+  const group = parent.createDiv({ cls: "fd-rel-group" });
+  const heading2 = group.createEl("strong", { text: label });
+  if (count !== void 0) heading2.createEl("small", { text: String(count) });
+  return group;
+}
+function batch(host, items, limit, show) {
+  items.slice(0, limit).forEach((item) => show(host, item));
+  if (items.length <= limit) return;
+  const more = host.createEl("details");
+  more.createEl("summary", { text: "\u5176\u4F59 " + (items.length - limit) + " \u9879" });
+  more.addEventListener("toggle", () => {
+    if (more.open && more.childElementCount === 1) items.slice(limit).forEach((item) => show(more, item));
+  });
+}
+function openCurrentRelations(app) {
+  var _a, _b;
+  const hub = (_a = currentHub(app.workspace)) == null ? void 0 : _a.hubContext;
+  if (hub) return openKnowledgeRelations(app, hub.path, { hub });
+  const path9 = (_b = app.workspace.getActiveFile()) == null ? void 0 : _b.path;
+  return openKnowledgeRelations(app, path9 && knowledgeKind(path9) ? path9 : null);
+}
+async function openKnowledgeRelations(app, path9, options = {}) {
+  var _a;
+  try {
+    const { workspace } = app;
+    const existing = workspace.getLeavesOfType(RELATIONS_VIEW).find((leaf2) => leaf2.getRoot() !== workspace.rootSplit);
+    const leaf = (_a = existing != null ? existing : workspace.getRightLeaf(false)) != null ? _a : workspace.getLeaf("tab");
+    if (!existing) await leaf.setViewState({ type: RELATIONS_VIEW, active: true });
+    await workspace.revealLeaf(leaf);
+    if (leaf.view instanceof KnowledgeRelationsView) leaf.view.focusPath(path9, options);
+    else new import_obsidian5.Notice("\u77E5\u8BC6\u5173\u8054\u9762\u677F\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
+  } catch (e) {
+    new import_obsidian5.Notice("\u77E5\u8BC6\u5173\u8054\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002");
+  }
+}
+var KnowledgeRelationsView = class extends import_obsidian5.ItemView {
+  constructor(leaf, openProject, onFollowChange) {
+    super(leaf);
+    this.openProject = openProject;
+    this.onFollowChange = onFollowChange;
+    this.center = null;
+    this.anchor = "";
+    this.follow = true;
+    this.history = false;
+    this.disposed = false;
+    this.query = "";
+    this.trail = [];
+    this.direction = "direct";
+  }
+  getViewType() {
+    return RELATIONS_VIEW;
+  }
+  getDisplayText() {
+    return "\u77E5\u8BC6\u5173\u8054";
+  }
+  getIcon() {
+    return "link";
+  }
+  async onOpen() {
+    this.disposed = false;
+    this.contentEl.addClass("fd-relations");
+    const hub = currentHub(this.app.workspace);
+    const file = hub ? null : this.app.workspace.getActiveFile();
+    if (hub) this.setHubTarget(hub.hubContext);
+    if (file && knowledgeKind(file.path)) {
+      this.lastFile = file;
+      this.center = file.path;
+    }
+    this.registerEvent(
+      this.app.workspace.on("file-open", (next) => {
+        if (!next || !knowledgeKind(next.path)) return;
+        this.lastFile = next;
+        if (this.follow && next.path !== this.center && !currentHub(this.app.workspace)) this.focusPath(next.path);
+      })
+    );
+    const refresh = () => {
+      if (this.disposed) return;
+      window.clearTimeout(this.timer);
+      this.timer = window.setTimeout(() => this.render(), 220);
+    };
+    this.registerEvent(
+      this.app.metadataCache.on("resolve", (f) => {
+        if (knowledgeKind(f.path)) refresh();
+      })
+    );
+    this.registerEvent(
+      this.app.metadataCache.on("changed", (f) => {
+        if (knowledgeKind(f.path)) refresh();
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("rename", (f, previous) => {
+        if (this.center === previous) this.center = f.path;
+        for (const entry2 of this.trail) if (entry2.path === previous) entry2.path = f.path;
+        if (knowledgeKind(previous) || knowledgeKind(f.path)) refresh();
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("delete", (f) => {
+        if (knowledgeKind(f.path)) refresh();
+      })
+    );
+    this.render();
+  }
+  async onClose() {
+    this.disposed = true;
+    window.clearTimeout(this.timer);
+  }
+  get isFollowing() {
+    return this.follow;
+  }
+  setHubTarget(target) {
+    this.center = target.path;
+    this.projectScope = target.documents ? target : void 0;
+    this.anchor = "";
+    this.query = "";
+    this.direction = "direct";
+    this.trail = [];
+    this.contentEl.scrollTop = 0;
+  }
+  followHub(target) {
+    if (!this.follow || this.disposed) return;
+    if (this.center === target.path && !target.documents && !this.projectScope && !this.query && !this.anchor && !this.trail.length && this.direction === "direct") return;
+    this.setHubTarget(target);
+    this.render();
+  }
+  focusPath(path9, options = {}) {
+    var _a, _b, _c;
+    if (!this.follow) {
+      new import_obsidian5.Notice("\u77E5\u8BC6\u5173\u8054\u5DF2\u56FA\u5B9A\uFF0C\u70B9\u51FB\u300C\u5DF2\u56FA\u5B9A\u300D\u6062\u590D\u8DDF\u968F\u3002");
+      return;
+    }
+    if (options.hub) return this.followHub(options.hub);
+    this.history = (_a = options.history) != null ? _a : this.history;
+    this.navigate(path9, (_c = (_b = options.anchor) == null ? void 0 : _b.replace(/^#/, "")) != null ? _c : "");
+  }
+  navigate(path9, anchor = "") {
+    if (path9 !== this.center || anchor !== this.anchor) {
+      this.trail.push({
+        path: this.center,
+        anchor: this.anchor,
+        scroll: this.contentEl.scrollTop,
+        query: this.query,
+        direction: this.direction,
+        projectScope: this.projectScope
+      });
+      if (this.trail.length > 20) this.trail.shift();
+    }
+    this.projectScope = void 0;
+    this.center = path9;
+    this.anchor = anchor;
+    this.query = "";
+    this.direction = "direct";
+    this.contentEl.scrollTop = 0;
+    this.render();
+  }
+  // Obsidian owns View.open() and calls it to attach this view before onOpen().
+  async openNote(path9, anchor = "") {
+    var _a, _b, _c;
+    const { workspace, vault, metadataCache } = this.app;
+    const file = vault.getAbstractFileByPath(path9);
+    if (!(file instanceof import_obsidian5.TFile) || !knowledgeKind(path9)) {
+      new import_obsidian5.Notice("\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+      return;
+    }
+    const range = anchor && headingRange((_b = (_a = metadataCache.getFileCache(file)) == null ? void 0 : _a.headings) != null ? _b : [], anchor);
+    if (anchor && !range) new import_obsidian5.Notice("\u672A\u627E\u5230\u552F\u4E00\u5339\u914D\u7684\u6807\u9898\uFF0C\u5C06\u6253\u5F00\u6574\u7BC7\u539F\u6587\u3002");
+    try {
+      const existing = workspace.getLeavesOfType("markdown").find((leaf2) => {
+        var _a2;
+        return leaf2.getRoot() === workspace.rootSplit && ((_a2 = leaf2.getViewState().state) == null ? void 0 : _a2.file) === path9;
+      });
+      const leaf = existing != null ? existing : workspace.getLeaf("tab");
+      if (existing) await workspace.revealLeaf(existing);
+      else await leaf.openFile(file);
+      if (range && ((_c = leaf.getViewState().state) == null ? void 0 : _c.file) === path9) {
+        leaf.setEphemeralState({ line: range.start.position.start.line, subpath: "#" + anchor });
+      }
+    } catch (e) {
+      new import_obsidian5.Notice("\u672A\u80FD\u6253\u5F00\u6216\u5B9A\u4F4D\u539F\u6587\uFF0C\u8BF7\u6838\u5BF9\u6587\u4EF6\u4F4D\u7F6E\u3002");
+    }
+  }
+  render() {
+    if (this.disposed) return;
+    const root = this.contentEl;
+    const scroll = root.scrollTop;
+    const previousInput = root.querySelector("input");
+    const searchFocused = !!previousInput && previousInput === root.ownerDocument.activeElement;
+    root.empty();
+    const index = knowledgeIndex(this.app, true);
+    const header = root.createDiv({ cls: "fd-rel-title" });
+    button(
+      header,
+      "\u8FD4\u56DE\u4E0A\u4E00\u4EFD\u8D44\u6599",
+      () => {
+        const entry2 = this.trail.pop();
+        if (!entry2) return;
+        this.center = entry2.path;
+        this.projectScope = entry2.projectScope;
+        this.query = entry2.query;
+        this.anchor = entry2.anchor;
+        this.direction = entry2.direction;
+        this.render();
+        root.scrollTop = entry2.scroll;
+      },
+      "arrow-left"
+    ).disabled = !this.trail.length;
+    header.createEl("strong", { text: "\u77E5\u8BC6\u5173\u8054" });
+    const pin = button(
+      header,
+      this.follow ? "\u56FA\u5B9A\u8FD9\u4EFD\u8D44\u6599" : "\u6062\u590D\u8DDF\u968F\u5F53\u524D\u8D44\u6599",
+      () => {
+        var _a, _b, _c;
+        this.follow = !this.follow;
+        (_a = this.onFollowChange) == null ? void 0 : _a.call(this, this.follow);
+        const hub = currentHub(this.app.workspace);
+        if (this.follow && hub) return this.followHub(hub.hubContext);
+        const path9 = (_c = (_b = this.app.workspace.getActiveFile()) != null ? _b : this.lastFile) == null ? void 0 : _c.path;
+        if (this.follow && path9 && knowledgeKind(path9) && path9 !== this.center) this.navigate(path9);
+        else this.render();
+      },
+      this.follow ? "locate" : "pin"
+    );
+    pin.createSpan({ text: this.follow ? "\u8DDF\u968F\u4E2D" : "\u5DF2\u56FA\u5B9A" });
+    pin.setAttribute("aria-pressed", String(!this.follow));
+    pin.disabled = this.follow && !this.center;
+    button(
+      header,
+      "\u67E5\u627E\u5168\u90E8\u8D44\u6599",
+      () => {
+        var _a;
+        this.navigate(null);
+        (_a = root.querySelector("input")) == null ? void 0 : _a.focus();
+      },
+      "search"
+    ).disabled = !this.center;
+    if (index.unparsed) root.createDiv({ cls: "fd-rel-muted", text: index.unparsed + " \u4EFD\u8D44\u6599\u5C1A\u672A\u89E3\u6790\u3002" });
+    const node = this.center && index.documents.get(this.center);
+    const file = node && this.app.vault.getAbstractFileByPath(node.path);
+    if (node && file instanceof import_obsidian5.TFile) this.details(root, index, node, file);
+    else if (this.center)
+      root.createDiv({ cls: "fd-rel-warning", text: "\u8D44\u6599\u5DF2\u79FB\u51FA\u8303\u56F4\u6216\u5C1A\u672A\u89E3\u6790\uFF0C\u8BF7\u8FD4\u56DE\u6216\u67E5\u627E\u5176\u4ED6\u8D44\u6599\u3002" });
+    this.search(root, index, searchFocused);
+    root.scrollTop = scroll;
+  }
+  row(host, node, anchor = "", hint = "") {
+    const label = anchor || node.label;
+    const item = button(host, "\u67E5\u770B\u5173\u8054 \xB7 " + label, () => this.navigate(node.path, anchor), "file-text");
+    item.addClass("fd-rel-row");
+    item.title = node.path;
+    const text3 = item.createSpan();
+    text3.createSpan({ text: label });
+    const detail = [node.historical ? "\u5386\u53F2" : "", hint, anchor ? node.label : node.summary].filter(Boolean).join(" \xB7 ");
+    if (detail) text3.createEl("small", { text: detail });
+    (0, import_obsidian5.setIcon)(item.createSpan(), "chevron-right");
+  }
+  source(host, node, anchor) {
+    var _a, _b;
+    const file = this.app.vault.getAbstractFileByPath(node.path);
+    if (!(file instanceof import_obsidian5.TFile)) return;
+    const group = host.createDiv({ cls: "fd-rel-source" });
+    const row = group.createDiv({ cls: "fd-rel-line" });
+    const label = anchor || node.label;
+    const open2 = button(row, "\u6253\u5F00\u539F\u6587 \xB7 " + label, () => void this.openNote(node.path, anchor), "book-open");
+    open2.addClass("fd-rel-row");
+    const text3 = open2.createSpan();
+    text3.createSpan({ text: label });
+    const range = anchor && headingRange((_b = (_a = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a.headings) != null ? _b : [], anchor);
+    const position = range ? "\u7B2C " + (range.start.position.start.line + 1) + " \u884C" : anchor ? "\u6807\u9898\u5F85\u6838\u5BF9" : "";
+    text3.createEl("small", {
+      text: [node.historical ? "\u5386\u53F2" : "", anchor ? node.label : kindLabels[node.kind], position].filter(Boolean).join(" \xB7 ")
+    });
+    const expand = button(row, "\u9884\u89C8\u539F\u6587 \xB7 " + label, void 0, "chevron-down");
+    mountExcerpt(group, expand, async () => {
+      var _a2, _b2;
+      if (this.app.vault.getAbstractFileByPath(node.path) !== file) throw Error("file moved");
+      const body2 = await this.app.vault.cachedRead(file);
+      return excerpt2(body2, (_b2 = (_a2 = this.app.metadataCache.getFileCache(file)) == null ? void 0 : _a2.headings) != null ? _b2 : [], anchor);
+    });
+  }
+  details(root, index, node, file) {
+    var _a, _b;
+    const links = readingLinks(index, node.path, this.history);
+    const target = (ref) => index.documents.get(ref.path);
+    const cache = this.app.metadataCache.getFileCache(file);
+    const meta = cache == null ? void 0 : cache.frontmatter;
+    const area = root.createDiv({ cls: "fd-rel-focus" });
+    const names = projectsOf(meta != null ? meta : {});
+    if (!names.length && node.kind !== "project")
+      names.push(...(_a = projectBacklinks(this.app).get(node.path)) != null ? _a : []);
+    const caption = [names.join("\u3001"), node.guide ? "\u5BFC\u8BFB" : kindLabels[node.kind]];
+    area.createDiv({ cls: "fd-rel-muted", text: caption.filter(Boolean).join(" / ") });
+    const title = button(area, "\u6253\u5F00\u539F\u6587 \xB7 " + node.label, () => void this.openNote(node.path, this.anchor));
+    title.addClass("fd-rel-open");
+    title.textContent = node.label;
+    (0, import_obsidian5.setIcon)(title.createSpan(), "arrow-up-right");
+    if (this.anchor) area.createDiv({ cls: "fd-rel-muted", text: "# " + this.anchor });
+    const summary = area.createDiv({ cls: "fd-rel-summary", text: node.summary });
+    if (!node.summary)
+      void this.app.vault.cachedRead(file).then((body2) => {
+        summary.textContent = summaryOfBody(stripFrontmatter(body2));
+      }).catch(() => {
+        summary.textContent = "\u6458\u8981\u6682\u4E0D\u53EF\u7528\uFF0C\u70B9\u51FB\u6807\u9898\u67E5\u770B\u539F\u6587\u3002";
+      });
+    const headings = ((_b = cache == null ? void 0 : cache.headings) != null ? _b : []).filter((h) => h.level > 1 || h.heading !== node.label);
+    if (headings.length) {
+      const outline = area.createDiv({ cls: "fd-rel-outline" });
+      batch(outline, headings, 4, (host, h) => {
+        const jump = button(host, h.heading, () => void this.openNote(node.path, h.heading));
+        if (h.heading === this.anchor) jump.setAttribute("aria-current", "location");
+      });
+    }
+    if (node.historical) area.createDiv({ cls: "fd-rel-warning", text: "\u5386\u53F2\u8D44\u6599\uFF0C\u4EC5\u4F9B\u8FFD\u6EAF\u3002" });
+    if ((meta == null ? void 0 : meta.status) === "draft")
+      area.createDiv({ cls: "fd-rel-warning", text: "\u8BBE\u8BA1\u8349\u7A3F\uFF0C\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u5DF2\u7ECF\u5B9E\u65BD\u3002" });
+    const verified = parseReviewed(meta == null ? void 0 : meta.verified_at);
+    const reviewed = parseReviewed(meta == null ? void 0 : meta.reviewed);
+    const dates = [
+      verified && "\u6838\u9A8C\u8BB0\u5F55 " + formatLocalDate(new Date(verified)),
+      reviewed && "\u4E0A\u6B21\u56DE\u770B " + formatLocalDate(new Date(reviewed))
+    ];
+    if (dates.some(Boolean)) area.createDiv({ cls: "fd-rel-muted", text: dates.filter(Boolean).join(" \xB7 ") });
+    if (names.length) {
+      const projects = section2(root, "\u6240\u5C5E\u9879\u76EE");
+      for (const name of names) {
+        const item = button(projects, name, () => {
+          if (this.openProject) this.openProject(name);
+          else {
+            const ref = links.projects.find((r) => r.path.split("/").pop() === name + ".md");
+            if (ref) void this.openNote(ref.path, ref.anchor);
+            else new import_obsidian5.Notice("\u65E0\u6CD5\u5B9A\u4F4D\u9879\u76EE\u5361\u3002");
+          }
+        });
+        item.addClass("fd-rel-project");
+        (0, import_obsidian5.setIcon)(item.createSpan(), "arrow-up-right");
+      }
+    }
+    const list2 = (name, refs) => {
+      if (refs.length)
+        batch(
+          section2(root, name, refs.length),
+          refs,
+          3,
+          (host, ref) => this.row(host, target(ref), ref.anchor)
+        );
+    };
+    list2("\u66FF\u4EE3\u672C\u9875\u7684\u8D44\u6599", links.replacements);
+    list2("\u672C\u9875\u66FF\u4EE3\u7684\u8D44\u6599", links.previous);
+    list2(node.guide ? "\u76F8\u5173\u4E3B\u9898" : "\u76F8\u5173\u5BFC\u8BFB\u4E0E\u8D44\u6599", links.related);
+    const warnings = knowledgeWarnings(this.app, file);
+    if (warnings.length) {
+      const box = section2(root, "\u9700\u8981\u6838\u5BF9").createDiv({ cls: "fd-rel-warning" });
+      for (const text3 of warnings) box.createDiv({ text: text3 });
+    }
+    if (links.sources.length) {
+      batch(
+        section2(root, "\u539F\u6587\u4F9D\u636E", links.sources.length),
+        links.sources,
+        3,
+        (host, ref) => this.source(host, target(ref), ref.anchor)
+      );
+    }
+    const relations = section2(root, "\u7B14\u8BB0\u5F15\u7528");
+    const tabs = relations.createDiv({ cls: "fd-rel-tabs" });
+    const results = relations.createDiv();
+    const show = () => {
+      tabs.empty();
+      results.empty();
+      for (const [key, title2] of [
+        ["direct", "\u76F8\u90BB"],
+        ["incoming", "\u5F15\u7528\u672C\u9875"],
+        ["outgoing", "\u672C\u9875\u6307\u5411"],
+        ["second", "\u4E8C\u5C42"]
+      ]) {
+        const tab = button(tabs, key === "second" ? title2 : title2 + " " + links[key].length, () => {
+          var _a2;
+          this.direction = key;
+          show();
+          (_a2 = tabs.querySelector("[aria-pressed=true]")) == null ? void 0 : _a2.focus({ preventScroll: true });
+        });
+        tab.setAttribute("aria-pressed", String(this.direction === key));
+      }
+      const paths2 = this.direction === "second" ? links.secondLevel() : links[this.direction];
+      if (!paths2.length) results.createDiv({ cls: "fd-rel-muted", text: "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u6B64\u7C7B\u94FE\u63A5\u3002" });
+      batch(results, paths2, 8, (host, path9) => {
+        var _a2, _b2;
+        const mutual = ((_a2 = index.incoming.get(node.path)) == null ? void 0 : _a2.has(path9)) && ((_b2 = index.outgoing.get(node.path)) == null ? void 0 : _b2.has(path9));
+        this.row(host, index.documents.get(path9), "", mutual ? "\u53CC\u5411" : "");
+      });
+    };
+    show();
+  }
+  search(root, index, focused) {
+    var _a;
+    const group = section2(root, this.center ? "\u67E5\u627E\u5173\u8054\u8D44\u6599" : ((_a = this.projectScope) == null ? void 0 : _a.project) || "\u5168\u90E8\u77E5\u8BC6\u8D44\u6599");
+    if (this.projectScope) group.createDiv({ cls: "fd-rel-muted", text: "\u5F53\u524D\u9879\u76EE\u6CA1\u6709\u53EF\u7528\u7684\u9879\u76EE\u5361\uFF0C\u4EE5\u4E0B\u662F\u9879\u76EE\u8D44\u6599\u3002" });
+    const line = group.createDiv({ cls: "fd-rel-line" });
+    const input = line.createEl("input", {
+      attr: { type: "search", placeholder: "\u641C\u7D22\u6807\u9898\u6216\u8DEF\u5F84", "aria-label": "\u641C\u7D22\u6807\u9898\u6216\u8DEF\u5F84" }
+    });
+    input.value = this.query;
+    button(line, "\u542B\u5386\u53F2", () => {
+      this.history = !this.history;
+      this.render();
+    }).setAttribute("aria-pressed", String(this.history));
+    const results = group.createDiv();
+    const nodes = this.center && index.documents.has(this.center) ? readingLinks(index, this.center, this.history) : null;
+    let scope;
+    const update = () => {
+      results.empty();
+      this.query = input.value;
+      const q = this.query.trim().toLowerCase();
+      if (this.center && !q) return;
+      if (nodes && !scope) scope = /* @__PURE__ */ new Set([...nodes.direct, ...nodes.secondLevel()]);
+      const hits = [...index.documents.values()].filter(
+        (n) => {
+          var _a2;
+          return (!((_a2 = this.projectScope) == null ? void 0 : _a2.documents) || this.projectScope.documents.has(n.path)) && (!scope || scope.has(n.path)) && (this.history || !n.historical) && (n.label + " " + n.path).toLowerCase().includes(q);
+        }
+      );
+      results.createDiv({ cls: "fd-rel-muted", text: hits.length + " \u4EFD\u8D44\u6599" });
+      batch(results, hits, 20, (host, node) => this.row(host, node));
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("keydown", (e) => {
+      var _a2;
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        (_a2 = results.querySelector("button")) == null ? void 0 : _a2.click();
+      } else if (e.key === "Escape" && input.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = "";
+        update();
+      }
+    });
+    update();
+    if (focused) input.focus({ preventScroll: true });
+  }
+};
+
+// src/knowledge-sidebar.ts
+function visible(leaf) {
+  return leaf.view.containerEl.getClientRects().length > 0;
+}
+function reserved(leaf) {
+  const state = leaf.getViewState();
+  return !!state.pinned || !!state.group;
+}
+var KnowledgeSidebar = class {
+  constructor(workspace) {
+    this.workspace = workspace;
+    this.pending = false;
+    this.running = false;
+    this.disposed = false;
+  }
+  dispose() {
+    this.disposed = true;
+    this.visit = void 0;
+  }
+  // Keep a record of the visit even when the user takes over. Layout/focus
+  // events must not start another automatic switch until the next visit.
+  manual() {
+    const main = mainLeaf(this.workspace);
+    this.visit = (main == null ? void 0 : main.view) instanceof DocHubView ? { hub: main.view } : void 0;
+  }
+  // Explicitly choosing Relations cancels tab restoration, not the panel's
+  // own follow mode. Keep the user's chosen note until the hub context changes.
+  async chooseRelations(show) {
+    this.manual();
+    const visit = this.visit;
+    if (visit) visit.target = visit.hub.hubContext;
+    if (show) await show();
+    if (!visit || this.visit !== visit || this.disposed) return;
+    const panel = this.rightTabs(RELATIONS_VIEW).find(visible);
+    if ((panel == null ? void 0 : panel.view) instanceof KnowledgeRelationsView && panel.view.isFollowing && !reserved(panel)) {
+      visit.panel = panel;
+      this.request();
+    }
+  }
+  request() {
+    if (this.disposed) return;
+    this.pending = true;
+    if (this.running) return;
+    this.running = true;
+    queueMicrotask(() => void this.flush());
+  }
+  async flush() {
+    try {
+      while (!this.disposed && this.pending) {
+        this.pending = false;
+        await this.sync();
+      }
+    } catch (error) {
+      this.manual();
+      console.warn("FlowDesk: knowledge sidebar could not follow the workspace.", error);
+    } finally {
+      this.running = false;
+    }
+  }
+  rightTabs(type) {
+    const w = this.workspace;
+    return w.getLeavesOfType(type).filter((leaf) => leaf.getRoot() === w.rightSplit);
+  }
+  async sync() {
+    const w = this.workspace;
+    const main = mainLeaf(w);
+    if (!main || !(main.view instanceof DocHubView) && !this.visit || main.getRoot() !== w.rootSplit || main.view.getViewType() === "empty")
+      return;
+    const visit = this.visit;
+    if (!(main.view instanceof DocHubView)) {
+      if (!visit) return;
+      this.visit = void 0;
+      const { outline: outline2, panel: panel2 } = visit;
+      if (main.view.getViewType() !== "markdown" || !outline2 || !panel2 || w.rightSplit.collapsed) return;
+      if (!this.rightTabs("outline").includes(outline2) || !this.rightTabs(RELATIONS_VIEW).includes(panel2))
+        return;
+      if (outline2.parent !== panel2.parent || reserved(outline2) || reserved(panel2) || !visible(panel2)) return;
+      if (panel2.view instanceof KnowledgeRelationsView && panel2.view.isFollowing) {
+        await this.reveal(outline2, main);
+      }
+      return;
+    }
+    const hub = main.view;
+    if ((visit == null ? void 0 : visit.hub) === hub) {
+      const { panel: panel2 } = visit;
+      if (!panel2) return;
+      if (w.rightSplit.collapsed || !this.rightTabs(RELATIONS_VIEW).includes(panel2) || !visible(panel2) || reserved(panel2) || !(panel2.view instanceof KnowledgeRelationsView) || !panel2.view.isFollowing) {
+        this.manual();
+        return;
+      }
+      this.update(visit, panel2.view);
+      return;
+    }
+    const next = { hub };
+    this.visit = next;
+    if (w.rightSplit.collapsed) return;
+    const panels = this.rightTabs(RELATIONS_VIEW);
+    const current = panels.find(visible);
+    if (current) {
+      if (!reserved(current) && current.view instanceof KnowledgeRelationsView && current.view.isFollowing) {
+        next.panel = current;
+        this.update(next, current.view);
+      }
+      return;
+    }
+    const outlines = this.rightTabs("outline").filter(visible);
+    if (outlines.length !== 1 || reserved(outlines[0])) return;
+    const outline = outlines[0];
+    const existing = panels.find((leaf) => leaf.parent === outline.parent);
+    if (panels.length && !existing) return;
+    if (existing && (reserved(existing) || existing.view instanceof KnowledgeRelationsView && !existing.view.isFollowing))
+      return;
+    if (!existing) {
+      let anotherGroup = false;
+      w.iterateAllLeaves((leaf) => {
+        if (leaf.getRoot() === w.rightSplit && leaf.parent !== outline.parent) anotherGroup = true;
+      });
+      if (anotherGroup) return;
+    }
+    const panel = existing != null ? existing : w.getRightLeaf(false);
+    if (!panel || panel === outline || panel.parent !== outline.parent) return;
+    next.panel = panel;
+    next.outline = outline;
+    if (!existing) await panel.setViewState({ type: RELATIONS_VIEW, active: false });
+    else if (panel.isDeferred) await panel.loadIfDeferred();
+    if (this.disposed || this.visit !== next) return;
+    if (w.rightSplit.collapsed || !this.rightTabs(RELATIONS_VIEW).includes(panel) || !this.rightTabs("outline").includes(outline) || panel.parent !== outline.parent || reserved(outline) || reserved(panel)) {
+      this.manual();
+      return;
+    }
+    if (mainLeaf(w) !== main || main.view !== hub) {
+      this.pending = true;
+      return;
+    }
+    if (!visible(panel)) {
+      if (!visible(outline) || !this.rightTabs("outline").includes(outline)) {
+        this.manual();
+        return;
+      }
+      await this.reveal(panel, main);
+    }
+    if (this.disposed || this.visit !== next) return;
+    if (mainLeaf(w) !== main || main.view !== hub) {
+      this.pending = true;
+      return;
+    }
+    if (panel.view instanceof KnowledgeRelationsView && visible(panel)) this.update(next, panel.view);
+    else this.manual();
+  }
+  update(visit, panel) {
+    const target = visit.hub.hubContext;
+    if ((0, import_util3.isDeepStrictEqual)(target, visit.target)) return;
+    visit.target = target;
+    panel.followHub(target);
+  }
+  async reveal(leaf, main) {
+    const w = this.workspace;
+    const active = w.activeLeaf;
+    await w.revealLeaf(leaf);
+    if (!this.disposed && active === main && w.activeLeaf === leaf && mainLeaf(w) === main) {
+      w.setActiveLeaf(main, { focus: false });
     }
   }
 };
@@ -13164,7 +13393,7 @@ var import_promises4 = require("fs/promises");
 var import_net = require("net");
 var import_os2 = require("os");
 var import_path2 = require("path");
-var import_util4 = require("util");
+var import_util5 = require("util");
 
 // src/workbench-runtime.ts
 init_define_WORKBENCH_RUNTIME();
@@ -13172,10 +13401,10 @@ var import_crypto = require("crypto");
 var import_promises3 = require("fs/promises");
 var import_os = require("os");
 var import_path = require("path");
-var import_util3 = require("util");
+var import_util4 = require("util");
 var import_zlib = require("zlib");
 var entry = "flowdesk-workbench/server.mjs";
-var unpack = (0, import_util3.promisify)(import_zlib.gunzip);
+var unpack = (0, import_util4.promisify)(import_zlib.gunzip);
 var digest = (data) => (0, import_crypto.createHash)("sha256").update(data).digest("hex");
 async function cacheRoot(home) {
   let current = await (0, import_promises3.realpath)(home);
@@ -13258,7 +13487,7 @@ async function ensureWorkbenchRuntime() {
 }
 
 // src/web-workbench.ts
-var execFileAsync = (0, import_util4.promisify)(import_child_process3.execFile);
+var execFileAsync = (0, import_util5.promisify)(import_child_process3.execFile);
 var DEFAULT_WORKBENCH_PORT = 4327;
 var WORKBENCH_LAN_BIND_HOST = "0.0.0.0";
 var DEFAULT_WORKBENCH_PAIRING_KEY = "qwe123";
@@ -13641,7 +13870,7 @@ function addWorkbenchSettings(container, actions) {
 
 // src/main.ts
 var FLOWDESK_DASHBOARD_VIEW_TYPE = "flowdesk-dashboard-view";
-var execFileAsync2 = (0, import_util5.promisify)(import_child_process4.execFile);
+var execFileAsync2 = (0, import_util6.promisify)(import_child_process4.execFile);
 var DEFAULT_SETTINGS = {
   coreMode: "installed",
   flowdeskRoot: "",
@@ -13774,17 +14003,20 @@ var FlowDeskDashboardPlugin = class extends import_obsidian8.Plugin {
       if (outcome.kind !== "accepted") throw new Error(outcome.message);
     } }));
     const atlasPreview = this.atlasPreview = new AtlasPreview(this.app);
+    const sidebar = this.knowledgeSidebar = new KnowledgeSidebar(this.app.workspace);
     this.registerView(RELATIONS_VIEW, (leaf) => new KnowledgeRelationsView(leaf, (name) => {
       void this.openKnowledgeProject(name);
+    }, (following) => {
+      if (following) void sidebar.chooseRelations();
+      else sidebar.manual();
     }));
     this.registerView(DOC_HUB_VIEW_TYPE, (leaf) => new DocHubView(leaf, {
       prefs: () => this.settings.docHub,
       savePrefs: (prefs) => this.saveDocHubPrefs(prefs)
     }, atlasPreview, (file, auto) => {
-      var _a2;
       if (auto) {
         const workspace = this.app.workspace;
-        if (workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
+        if (workspace.rightSplit.collapsed || workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
         let rightInUse = false;
         workspace.iterateAllLeaves((leaf2) => {
           if (leaf2.getRoot() === workspace.rightSplit && leaf2.view.containerEl.getClientRects().length) {
@@ -13793,15 +14025,21 @@ var FlowDeskDashboardPlugin = class extends import_obsidian8.Plugin {
         });
         if (rightInUse) return;
       }
-      void openKnowledgeRelations(this.app, (_a2 = file == null ? void 0 : file.path) != null ? _a2 : null);
-    }));
+      const show = () => file ? openKnowledgeRelations(this.app, file.path) : openCurrentRelations(this.app);
+      if (auto) void show();
+      else void sidebar.chooseRelations(show);
+    }, () => sidebar.request()));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => sidebar.request()));
+    this.registerEvent(this.app.workspace.on("layout-change", () => sidebar.request()));
     this.registerMarkdownPostProcessor((element, context) => atlasPreview.addMarkdownLinks(element, context));
     (_a = this.registerHoverLinkSource) == null ? void 0 : _a.call(this, DOC_HUB_HOVER_SOURCE, { display: "\u6587\u6863\u4E2D\u5FC3", defaultMod: false });
     this.addRibbonIcon("layout-dashboard", "FlowDesk Dashboard", () => {
       void this.refreshDashboard();
     });
     this.addCommand({ id: "open-doc-hub", name: "\u6253\u5F00\u6587\u6863\u4E2D\u5FC3", callback: () => void openDocHub(this.app.workspace) });
-    this.addCommand({ id: "open-knowledge-relations", name: "\u6253\u5F00\u77E5\u8BC6\u5173\u8054", callback: () => void openCurrentRelations(this.app) });
+    this.addCommand({ id: "open-knowledge-relations", name: "\u6253\u5F00\u77E5\u8BC6\u5173\u8054", callback: () => {
+      void sidebar.chooseRelations(() => openCurrentRelations(this.app));
+    } });
     this.addCommand({ id: "open-knowledge-hub", name: "\u6253\u5F00\u77E5\u8BC6\u4E2D\u5FC3", callback: () => void openDocHub(this.app.workspace) });
     this.addCommand({ id: "open-dashboard-in-main", name: "\u5728\u4E3B\u533A\u57DF\u6253\u5F00 Dashboard", callback: () => this.openDashboardInMain() });
     this.addCommand({ id: "start-web-workbench", name: "\u542F\u52A8 Web \u5DE5\u4F5C\u53F0", callback: () => this.runWorkbenchCommand("start") });
@@ -13826,6 +14064,7 @@ var FlowDeskDashboardPlugin = class extends import_obsidian8.Plugin {
     this.registerEvent(
       this.app.workspace.on("file-open", (file) => {
         var _a2;
+        sidebar.request();
         if (!file && (this.openingRepository || this.openingMainDashboards.size || this.app.workspace.getActiveViewOfType(FlowDeskDashboardView) || this.app.workspace.getActiveViewOfType(RepositoryReaderView) || this.app.workspace.getActiveViewOfType(KnowledgeRelationsView) || this.app.workspace.getActiveViewOfType(DocHubView))) return;
         void ((_a2 = this.getSidebarDashboardView()) == null ? void 0 : _a2.syncToActiveFile(file));
       })
@@ -13857,9 +14096,10 @@ var FlowDeskDashboardPlugin = class extends import_obsidian8.Plugin {
     if (this.settings.workbench.autoStart) void this.runWorkbenchCommand("start", false);
   }
   async onunload() {
-    var _a;
+    var _a, _b;
+    (_a = this.knowledgeSidebar) == null ? void 0 : _a.dispose();
     const stopWorkbench = this.workbench.dispose();
-    (_a = this.atlasPreview) == null ? void 0 : _a.dispose();
+    (_b = this.atlasPreview) == null ? void 0 : _b.dispose();
     this.atlasPreview = void 0;
     if (this.settingsRefresh) clearTimeout(this.settingsRefresh);
     this.app.workspace.detachLeavesOfType(FLOWDESK_DASHBOARD_VIEW_TYPE);

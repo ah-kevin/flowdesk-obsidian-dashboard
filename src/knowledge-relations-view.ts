@@ -1,4 +1,5 @@
 import { App, ItemView, Notice, setIcon, TFile, WorkspaceLeaf } from 'obsidian';
+import { currentHub, type HubContext } from './doc-hub-view';
 import { formatLocalDate, projectsOf, parseReviewed, stripFrontmatter, summaryOfBody } from './doc-hub-data';
 import { knowledgeWarnings } from './knowledge-health';
 import {
@@ -17,6 +18,7 @@ const kindLabels = { project: '项目', doc: '文档', plan: '方案', research:
 interface Options {
   history?: boolean;
   anchor?: string;
+  hub?: HubContext;
 }
 type Direction = 'direct' | 'incoming' | 'outgoing' | 'second';
 type Target = Pick<Reference, 'path' | 'anchor'>;
@@ -52,6 +54,8 @@ function batch<T>(
 }
 
 export function openCurrentRelations(app: App) {
+  const hub = currentHub(app.workspace)?.hubContext;
+  if (hub) return openKnowledgeRelations(app, hub.path, { hub });
   const path = app.workspace.getActiveFile()?.path;
   return openKnowledgeRelations(app, path && knowledgeKind(path) ? path : null);
 }
@@ -75,6 +79,7 @@ export async function openKnowledgeRelations(app: App, path: string | null, opti
 export class KnowledgeRelationsView extends ItemView {
   private lastFile?: TFile;
   private center: string | null = null;
+  private projectScope?: HubContext;
   private anchor = '';
   private follow = true;
   private history = false;
@@ -87,12 +92,14 @@ export class KnowledgeRelationsView extends ItemView {
     scroll: number;
     query: string;
     direction: Direction;
+    projectScope?: HubContext;
   }[] = [];
   private direction: Direction = 'direct';
 
   constructor(
     leaf: WorkspaceLeaf,
-    private openProject?: (name: string) => void
+    private openProject?: (name: string) => void,
+    private onFollowChange?: (follow: boolean) => void
   ) {
     super(leaf);
   }
@@ -109,7 +116,10 @@ export class KnowledgeRelationsView extends ItemView {
   async onOpen() {
     this.disposed = false;
     this.contentEl.addClass('fd-relations');
-    const file = this.app.workspace.getActiveFile();
+    // Obsidian returns the previous Markdown file while a custom view is active.
+    const hub = currentHub(this.app.workspace);
+    const file = hub ? null : this.app.workspace.getActiveFile();
+    if (hub) this.setHubTarget(hub.hubContext);
     if (file && knowledgeKind(file.path)) {
       this.lastFile = file;
       this.center = file.path;
@@ -118,7 +128,7 @@ export class KnowledgeRelationsView extends ItemView {
       this.app.workspace.on('file-open', (next) => {
         if (!next || !knowledgeKind(next.path)) return;
         this.lastFile = next;
-        if (this.follow && next.path !== this.center) this.focusPath(next.path);
+        if (this.follow && next.path !== this.center && !currentHub(this.app.workspace)) this.focusPath(next.path);
       })
     );
     const refresh = () => {
@@ -156,11 +166,34 @@ export class KnowledgeRelationsView extends ItemView {
     window.clearTimeout(this.timer);
   }
 
+  get isFollowing(): boolean {
+    return this.follow;
+  }
+
+  private setHubTarget(target: HubContext) {
+    this.center = target.path;
+    this.projectScope = target.documents ? target : undefined;
+    this.anchor = '';
+    this.query = '';
+    this.direction = 'direct';
+    this.trail = [];
+    this.contentEl.scrollTop = 0;
+  }
+
+  followHub(target: HubContext) {
+    if (!this.follow || this.disposed) return;
+    if (this.center === target.path && !target.documents && !this.projectScope && !this.query &&
+        !this.anchor && !this.trail.length && this.direction === 'direct') return;
+    this.setHubTarget(target);
+    this.render();
+  }
+
   focusPath(path: string | null, options: Options = {}) {
     if (!this.follow) {
       new Notice('知识关联已固定，点击「已固定」恢复跟随。');
       return;
     }
+    if (options.hub) return this.followHub(options.hub);
     this.history = options.history ?? this.history;
     this.navigate(path, options.anchor?.replace(/^#/, '') ?? '');
   }
@@ -173,9 +206,11 @@ export class KnowledgeRelationsView extends ItemView {
         scroll: this.contentEl.scrollTop,
         query: this.query,
         direction: this.direction,
+        projectScope: this.projectScope,
       });
       if (this.trail.length > 20) this.trail.shift();
     }
+    this.projectScope = undefined;
     this.center = path;
     this.anchor = anchor;
     this.query = '';
@@ -225,6 +260,7 @@ export class KnowledgeRelationsView extends ItemView {
         const entry = this.trail.pop();
         if (!entry) return;
         this.center = entry.path;
+        this.projectScope = entry.projectScope;
         this.query = entry.query;
         this.anchor = entry.anchor;
         this.direction = entry.direction;
@@ -239,6 +275,9 @@ export class KnowledgeRelationsView extends ItemView {
       this.follow ? '固定这份资料' : '恢复跟随当前资料',
       () => {
         this.follow = !this.follow;
+        this.onFollowChange?.(this.follow);
+        const hub = currentHub(this.app.workspace);
+        if (this.follow && hub) return this.followHub(hub.hubContext);
         const path = (this.app.workspace.getActiveFile() ?? this.lastFile)?.path;
         if (this.follow && path && knowledgeKind(path) && path !== this.center) this.navigate(path);
         else this.render();
@@ -418,7 +457,8 @@ export class KnowledgeRelationsView extends ItemView {
   }
 
   private search(root: HTMLElement, index: KnowledgeIndex, focused: boolean) {
-    const group = section(root, this.center ? '查找关联资料' : '全部知识资料');
+    const group = section(root, this.center ? '查找关联资料' : this.projectScope?.project || '全部知识资料');
+    if (this.projectScope) group.createDiv({cls:'fd-rel-muted', text:'当前项目没有可用的项目卡，以下是项目资料。'});
     const line = group.createDiv({ cls: 'fd-rel-line' });
     const input = line.createEl('input', {
       attr: { type: 'search', placeholder: '搜索标题或路径', 'aria-label': '搜索标题或路径' },
@@ -440,6 +480,7 @@ export class KnowledgeRelationsView extends ItemView {
       if (nodes && !scope) scope = new Set([...nodes.direct, ...nodes.secondLevel()]);
       const hits = [...index.documents.values()].filter(
         (n) =>
+          (!this.projectScope?.documents || this.projectScope.documents.has(n.path)) &&
           (!scope || scope.has(n.path)) &&
           (this.history || !n.historical) &&
           (n.label + ' ' + n.path).toLowerCase().includes(q)
