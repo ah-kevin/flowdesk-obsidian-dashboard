@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>知识中心 · FlowDesk</title>
+    <link rel="stylesheet" href="/knowledge.css" />
+    <script type="module" src="/knowledge.js"></script>
+  </head>
+  <body>
+    <div id="workspace">
+      <div id="scrim"></div>
+      <nav id="left" aria-label="知识导航"></nav>
+      <div id="desk">
+        <header id="bar"></header>
+        <main id="page" tabindex="-1"><p class="empty">正在读取知识目录…</p></main>
+      </div>
+      <aside id="right" aria-label="知识关联"></aside>
+      <div
+        id="splitL"
+        role="separator"
+        aria-label="调整导航栏宽度"
+        aria-orientation="vertical"
+        title="拖动调整宽度，双击恢复默认"
+        tabindex="0"
+      ></div>
+      <div
+        id="splitR"
+        role="separator"
+        aria-label="调整关联栏宽度"
+        aria-orientation="vertical"
+        title="拖动调整宽度，双击恢复默认"
+        tabindex="0"
+      ></div>
+    </div>
+    <dialog id="modal" aria-labelledby="searchTitle"></dialog>
+
+    <div id="notice" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -2,9 +2,25 @@ import type { App, TFile } from 'obsidian';
 
 type Metadata = Record<string, unknown>;
 
-function values(raw: unknown): string[] {
+export function values(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.flatMap(values);
   return typeof raw === 'string' && raw.trim() ? [raw.trim()] : [];
+}
+
+/** Only explicit local links can become reader destinations. */
+export function localReference(value: string) {
+  const wiki = /^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]$/.exec(value);
+  const markdown = /^\[[^\]]*\]\(<?([^<>]+?)>?\)$/.exec(value);
+  let text = wiki?.[1] ?? markdown?.[1];
+  if (!text) return;
+  if (markdown) {
+    try { text = decodeURIComponent(text); }
+    catch { return; }
+  }
+  const [path, ...parts] = text.split('#');
+  const ref = path.trim();
+  if (!ref || /^[\w+.-]+:|^\/\//.test(ref)) return;
+  return {ref, anchor: parts.join('#').trim()};
 }
 
 export function isHistorical(path: string, meta: Metadata): boolean {
@@ -27,13 +43,15 @@ export function knowledgeWarnings(app: App, file: TFile): string[] {
   if (!meta) return ['属性暂未解析'];
   if (isHistorical(file.path, meta)) return [];
   const issues = new Set<string>();
-  if (meta.review_state === 'needs_review') issues.add('已标记待核对');
+  if (meta.review_state === 'needs_review') {
+    issues.add(values(meta.review_reason).join(' · ') || '已标记待核对');
+  }
   const unresolved = Object.keys(app.metadataCache.unresolvedLinks?.[file.path] ?? {});
   if (unresolved.length) issues.add('有 ' + unresolved.length + ' 个未解析的链接');
-  for (const key of ['sources', 'supersedes']) {
+  for (const key of ['sources', 'supersedes', 'superseded_by']) {
     for (const value of values(meta[key])) {
-      const ref = value.match(/^\[\[([^\]|#]+)/)?.[1]?.trim();
-      if (!ref || /^\w+:/.test(ref)) continue;
+      const ref = localReference(value)?.ref;
+      if (!ref) continue;
       const target = app.metadataCache.getFirstLinkpathDest(ref, file.path);
       if (!target) {
         issues.add(key === 'sources' ? '依据链接未解析' : '替代关系未解析');
@@ -48,7 +66,7 @@ export function knowledgeWarnings(app: App, file: TFile): string[] {
       if (!prior) continue;
       const history = isHistorical(target.path, prior);
       if (key === 'sources' && history) issues.add('引用了历史依据');
-      if (key === 'supersedes' && !history) issues.add('被替代资料仍在普通视图中');
+      if (key === 'superseded_by' || (key === 'supersedes' && !history)) issues.add('被替代资料仍在普通视图中');
     }
   }
   return [...issues];

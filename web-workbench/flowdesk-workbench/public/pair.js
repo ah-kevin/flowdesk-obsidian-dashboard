@@ -12,7 +12,14 @@ function continueToWorkbench() {
   const hash = window.location.hash;
   const route = /^#\/(?!\/)[^#\\\s\u0000-\u001f\u007f]*$/u.test(hash) ? hash : '';
   statusMessage.textContent = '正在打开工作台…';
-  window.location.replace('/' + route);
+  const targets = new URLSearchParams(window.location.search).getAll('return');
+  const target = targets.length === 1 ? targets[0] : '';
+  // Pairing can resume only the local knowledge workspace, never an arbitrary URL.
+  if (/^\/knowledge\/?(?:\?[^#\\\s\u0000-\u001f\u007f]*)?$/u.test(target)) {
+    window.location.replace(target);
+  } else {
+    window.location.replace('/' + route);
+  }
 }
 
 function setBusy(busy) {

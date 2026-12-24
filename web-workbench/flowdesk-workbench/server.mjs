@@ -21,6 +21,7 @@ import { createAuthorPairing } from './author-pairing.mjs';
 import { createReaderImages, readerImagesRoute } from './reader-images.mjs';
 import { createEffectivenessReader } from './effectiveness.mjs';
 import { createStoragePreview } from './storage-preview.mjs';
+import { readKnowledgeIndex, readKnowledgeNote } from './knowledge.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const vault = await realpath(process.env.FLOWDESK_WORKBENCH_VAULT || process.env.OBSIDIAN_VAULT
@@ -73,6 +74,13 @@ const publicFiles = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/effectiveness.js', ['effectiveness.js', 'text/javascript; charset=utf-8']],
   ['/effectiveness.css', ['effectiveness.css', 'text/css; charset=utf-8']],
+  ['/knowledge', ['knowledge.html', 'text/html; charset=utf-8']],
+  ['/knowledge/', ['knowledge.html', 'text/html; charset=utf-8']],
+  ['/knowledge.css', ['knowledge.css', 'text/css; charset=utf-8']],
+  ['/knowledge.js', ['knowledge.js', 'text/javascript; charset=utf-8']],
+  ['/knowledge-model.mjs', ['knowledge-model.mjs', 'text/javascript; charset=utf-8']],
+  ['/knowledge-icons.mjs', ['knowledge-icons.mjs', 'text/javascript; charset=utf-8']],
+  ['/knowledge-panel.mjs', ['knowledge-panel.mjs', 'text/javascript; charset=utf-8']],
   ['/external-review', ['external-review.html', 'text/html; charset=utf-8']],
   ['/external-review/', ['external-review.html', 'text/html; charset=utf-8']],
   ['/external-review.css', ['external-review.css', 'text/css; charset=utf-8']],
@@ -151,6 +159,7 @@ function cacheProjection(build) {
 
 const vaultIndex = cacheProjection(() => readVaultLibrary(vault));
 const docHubIndex = cacheProjection(() => readDocHub(vault));
+const knowledgeIndex = cacheProjection(() => readKnowledgeIndex(vault));
 const reviewIndex = cacheProjection(readReviews);
 const readGalleryCatalog = createGalleryCatalog(vault);
 const galleryIndex = cacheProjection(async () => {
@@ -602,6 +611,13 @@ function localRequest(request, guestRead) {
     && (guestRead || request.headers['sec-fetch-site'] !== 'cross-site');
 }
 
+function knowledgeOriginAllowed(request) {
+  const { origin, host, 'sec-fetch-site': site } = request.headers;
+  if (site !== undefined && site !== 'same-origin' && site !== 'none') return false;
+  if (origin !== undefined && origin !== 'http://' + host && origin !== 'https://' + host) return false;
+  return localRequest(request, false) || (externalReviewEnabled && externalPublicationEnabled && Boolean(authorPairing));
+}
+
 async function externalReviewCatalog(url, port) {
   const [vaultData, hub, galleryData] = await Promise.all([vaultIndex.get(), docHubIndex.get(), galleryIndex.get()]);
   const workCase = vaultData.cases.get(url.searchParams.get('case'));
@@ -645,9 +661,36 @@ async function handleWorkbench(request, response) {
       if (authorPairing) return await authorPairing.handlePair(request, response);
       return json(response, 409, { error: '作者配对尚未开启。' });
     }
+    const knowledgePage = url.pathname === '/knowledge' || url.pathname === '/knowledge/';
+    const knowledgeApi = url.pathname === '/api/knowledge' || url.pathname === '/api/knowledge/note';
+    const knowledgeFile = url.pathname.startsWith('/knowledge') && publicFiles.has(url.pathname);
+    if ((knowledgeApi || knowledgeFile) && !knowledgeOriginAllowed(request)) {
+      return json(response, 403, { error: '请从本机或已启用作者配对的工作台打开知识工作台。' });
+    }
     if (authorPairing && !guestRoute && !authorPairing.hasAuthor(request)) {
       if (readOnly && url.pathname === '/') return response.writeHead(302, { Location: '/pair' }).end();
+      if (readOnly && knowledgePage) {
+        return response.writeHead(302, { Location: '/pair?return=' + encodeURIComponent(url.pathname + url.search) }).end();
+      }
       return json(response, 401, { code: 'author_pairing_required', error: '请先配对这个浏览器。' });
+    }
+    if (knowledgeApi) {
+      if (!readOnly) {
+        response.setHeader('Allow', 'GET, HEAD');
+        return json(response, 405, { error: '知识工作台仅提供读取。' });
+      }
+      if (url.pathname === '/api/knowledge') {
+        const force = url.searchParams.get('refresh') === '1';
+        if (url.searchParams.size && !(url.searchParams.size === 1 && force)) {
+          return json(response, 400, { error: '知识目录只接受 refresh=1。' });
+        }
+        const { documents, source } = await knowledgeIndex.get(force);
+        return json(response, 200, { documents, source });
+      }
+      const path = url.searchParams.get('path');
+      if (url.searchParams.size !== 1 || !path) return json(response, 400, { error: '请提供一个知识笔记路径。' });
+      const note = await readKnowledgeNote(vault, path, await knowledgeIndex.get());
+      return note ? json(response, 200, note) : json(response, 404, { error: '这份知识笔记不在当前目录，或来源暂不可读。' });
     }
     if (url.pathname === '/api/effectiveness' || url.pathname === '/api/storage-preview') {
       const site = request.headers['sec-fetch-site'];

@@ -1,13 +1,15 @@
 import { ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
+import { projectBacklinks } from './knowledge-links';
+import { projectCover } from './doc-hub-cover';
+import { knowledgeSpace, matchingDocs, page, readingEntries, readingGroups, type KnowledgePage, type ProjectSection } from './knowledge-navigation';
 import { knowledgeHome, reviewCandidates } from './knowledge-home';
-import { fileMetadata, knowledgeWarnings } from './knowledge-health';
-import { selectContentLeaf } from './dashboard-placement';
+import { fileMetadata, isHistorical, knowledgeWarnings } from './knowledge-health';
 import { AtlasIndex, confirmAndTrashCollection, showReferences } from './atlas-index';
 import type { AtlasPreview } from './atlas-preview';
 import { buildAtlasPrompt, pageMatches } from './atlas-data';
 import {
-  DOC_HUB_FOLDERS, DOC_HUB_KIND_LABELS, SUMMARY_LIMIT, agoText, buildAtlasDoc, buildDoc, filterDocs, formatLocalDate, groupByProject, groupRecent, isHidden, kindOfPath,
-  markReviewed, pinnedDocs, resolveKey, reviewBadge, setPinned, stripFrontmatter, summaryOfBody, type DocHubDoc, type DocHubFilter, type DocHubKeyAction, type DocHubTab, type ProjectGroup,
+  DOC_HUB_FOLDERS, DOC_HUB_KIND_LABELS, SUMMARY_LIMIT, UNLINKED_PROJECT, agoText, buildAtlasDoc, buildDoc, formatLocalDate, groupByProject, groupRecent, isHidden, kindOfPath,
+  markReviewed, pinnedDocs, resolveKey, reviewBadge, setPinned, stripFrontmatter, summaryOfBody, type DocHubDoc, type DocHubKeyAction, type DocHubTab, type ProjectGroup,
 } from './doc-hub-data';
 import { DOC_HUB_STYLES, effectiveTheme, nextStyle, normalizePrefs, styleLabel, toggleTheme, type DocHubPrefs, type DocHubStyleId, type DocHubTheme } from './doc-hub-style';
 
@@ -16,7 +18,9 @@ export const DOC_HUB_HOVER_SOURCE = 'flowdesk-doc-hub';
 const RECENT_CAP = 48;
 const REFRESH_DELAY = 300;
 const HOVER_DELAY = 700;
-const TABS: ReadonlyArray<[DocHubTab, string]> = [['home', '知识首页'], ['recent', '最近'], ['project', '按项目'], ['pinned', '常驻'], ['review', '待核对']];
+const TITLES: Record<DocHubTab, string> = {
+  home: '知识首页', topics: '所有主题', recent: '资料库', review: '待核对', history: '历史', pinned: '收藏', project: '按项目', space: '项目空间',
+};
 
 export interface DocHubHost { prefs(): unknown; savePrefs(prefs: DocHubPrefs): Promise<void> }
 
@@ -30,26 +34,30 @@ export async function openDocHub(workspace: Workspace): Promise<void> {
 export class DocHubView extends ItemView {
   private docs: DocHubDoc[] = [];
   private summaries = new Map<string, { mtime: number; text: string }>();
-  private filter: DocHubFilter = { kind: 'all', query: '', showSuperseded: false };
+  private location = page('home');
+  private previous: KnowledgePage[] = [];
+  private next: KnowledgePage[] = [];
+  private get tab() { return this.location.tab; }
+  private get filter() { return this.location.filter; }
+  private selectedPath = '';
+  private projectColors = new Map<string, number>();
   private projectMenuOpen = false;
-  private tab: DocHubTab = 'home';
   private warnings = new Map<string, string[]>();
   private loading = true;
   private unresolved = 0;
   private showAllRecent = false;
-  private projectOpen = new Map<string, boolean>();
   private prefs: DocHubPrefs;
   private generation = 0;
   private timer: number | null = null;
   private hoverTimer: number | null = null;
   private closed = false;
   private readonly atlasIndex = new AtlasIndex();
-  private els!: Record<'root' | 'sub' | 'tabs' | 'filters' | 'list' | 'searchBox' | 'theme' | 'preset' | 'presetName' | 'menu' | 'full', HTMLElement> & { search: HTMLInputElement };
+  private els!: Record<'root' | 'sub' | 'aside' | 'scroll' | 'back' | 'forward' | 'crumb' | 'tabs' | 'filters' | 'list' | 'searchBox' | 'theme' | 'preset' | 'presetName' | 'menu' | 'full', HTMLElement> & { search: HTMLInputElement };
   constructor(
     leaf: WorkspaceLeaf,
     private readonly host: DocHubHost,
     private readonly atlasPreview: AtlasPreview,
-    private readonly onRelations?: (file?: TFile) => void,
+    private readonly onRelations?: (file?: TFile, auto?: boolean) => void,
   ) {
     super(leaf);
     this.prefs = normalizePrefs(host.prefs());
@@ -61,10 +69,10 @@ export class DocHubView extends ItemView {
   async onOpen(): Promise<void> {
     this.closed = false;
     this.buildShell();
-    const touch = (path: string) => { if (kindOfPath(path) || path.startsWith('Attachments/archify/')) this.scheduleReload(); };
+    const touch = (path: string) => { if (kindOfPath(path) || path.startsWith('Notes/Projects/') || path.startsWith('Attachments/archify/')) this.scheduleReload(); };
     this.registerEvent(this.app.metadataCache.on('changed', file => touch(file.path)));
     this.registerEvent(this.app.metadataCache.on('resolved', () => { if (this.unresolved) this.scheduleReload(); }));
-    this.registerEvent(this.app.metadataCache.on('resolve', file => { if (kindOfPath(file.path)) this.scheduleReload(); }));
+    this.registerEvent(this.app.metadataCache.on('resolve', file => { touch(file.path); }));
     this.registerEvent(this.app.vault.on('create', file => touch(file.path)));
     this.registerEvent(this.app.vault.on('delete', file => touch(file.path)));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => { touch(file.path); touch(oldPath); }));
@@ -99,6 +107,10 @@ export class DocHubView extends ItemView {
       if (dir instanceof TFolder) collect(dir);
     }
     const docs = (await Promise.all(files.map(file => this.toDoc(file)))).filter((doc): doc is DocHubDoc => !!doc);
+    const backlinks = projectBacklinks(this.app);
+    for (const doc of docs) {
+      if (!doc.projects.length) doc.projects = backlinks.get(doc.path) ?? [];
+    }
     let unresolved = files.length - docs.length;
     try {
       for (const collection of await this.atlasIndex.load(this.app)) {
@@ -138,26 +150,41 @@ export class DocHubView extends ItemView {
   private buildShell(): void {
     const root = this.contentEl;
     root.empty(); root.addClass('fd-dochub'); root.setAttr('tabindex', '-1');
-    const head = root.createDiv({ cls: 'fd-dochub-head' });
-    const titles = head.createDiv();
-    titles.createEl('h1', { text: '知识中心' });
-    const sub = titles.createDiv({ cls: 'fd-dochub-sub' });
-    const tools = head.createDiv({ cls: 'fd-dochub-tools' });
-    const navigation = root.createDiv({ cls: 'fd-knowledge-nav' });
-    const tabs = navigation.createDiv({ cls: 'fd-dochub-tabs', attr: { role: 'tablist', 'aria-label': '资料视图' } });
-    if (this.onRelations) {
-      const graph = navigation.createEl('button', { cls: 'fd-dochub-chip fd-knowledge-graph' });
-      setIcon(graph.createSpan(), 'network');
-      graph.createSpan({ text: '关系图谱' });
-      graph.addEventListener('click', () => this.onRelations?.());
-    }
-    const searchBox = tools.createDiv({ cls: 'fd-dochub-searchbox' });
+    const aside = root.createEl('nav', { cls: 'fd-knowledge-aside', attr: { 'aria-label': '知识导航' } });
+    const brand = this.button(aside, 'brand', 'FlowDesk', () => this.navigate(page('home')), 'layers');
+    brand.createSpan({ text: '知识库' });
+    const find = this.button(aside, 'find', '搜索知识', () => {
+      this.navigate(page('recent'));
+      this.find();
+    }, 'search');
+    find.createEl('kbd', { text: '/' });
+    const tabs = aside.createDiv({ cls: 'fd-knowledge-nav' });
+    const scrim = this.button(root, 'scrim', '', () => root.removeClass('drawer-open'));
+    scrim.setAttr('aria-label', '关闭导航');
+    const main = root.createDiv({ cls: 'fd-knowledge-main' });
+    const tools = main.createDiv({ cls: 'fd-knowledge-tools' });
+    this.iconButton(tools, 'panel-left', '展开或收起导航', () => {
+      if (root.clientWidth <= 760) root.toggleClass('drawer-open', !root.hasClass('drawer-open'));
+      else root.toggleClass('nav-closed', !root.hasClass('nav-closed'));
+    });
+    const back = this.iconButton(tools, 'chevron-left', '后退', () => this.move(this.previous, this.next));
+    const forward = this.iconButton(tools, 'chevron-right', '前进', () => this.move(this.next, this.previous));
+    const crumb = tools.createDiv({ cls: 'fd-knowledge-crumb' });
+    this.iconButton(tools, 'search', '搜索知识（/）', () => this.find());
+    if (this.onRelations) this.iconButton(tools, 'panel-right', '查看关联', () => {
+      const file = this.tab === 'space' ? this.projectFile(this.filter.project!) : undefined;
+      this.onRelations?.(file);
+    });
+    const scroll = main.createDiv({ cls: 'fd-knowledge-scroll' });
+    const pane = scroll.createDiv({ cls: 'fd-knowledge-pane' });
+    const sub = pane.createDiv({ cls: 'fd-knowledge-intro' });
+    const searchBox = pane.createDiv({ cls: 'fd-dochub-searchbox' });
     searchBox.createSpan({ cls: 'fd-dochub-ticon fd-dochub-search-icon', attr: { 'aria-hidden': 'true' } });
     const search = searchBox.createEl('input', { cls: 'fd-dochub-search', attr: { type: 'search', placeholder: '搜索标题 / 摘要 / 项目 / 图集内容…', 'aria-label': '搜索文档', 'aria-keyshortcuts': '/', spellcheck: 'false' } });
     searchBox.createEl('kbd', { cls: 'fd-dochub-search-kbd', text: '/', attr: { 'aria-hidden': 'true' } });
     const clear = searchBox.createEl('button', { cls: 'fd-dochub-search-clear', attr: { type: 'button', title: '清除搜索（Esc）', 'aria-label': '清除搜索' } });
     clear.createSpan({ cls: 'fd-dochub-ticon', attr: { 'aria-hidden': 'true' } });
-    search.addEventListener('input', () => { this.filter.query = search.value; this.syncSearch(); this.renderBody(); });
+    search.addEventListener('input', () => { this.filter.query = search.value; this.showAllRecent = false; this.syncSearch(); this.renderBody(); });
     clear.addEventListener('click', () => { search.value = ''; this.filter.query = ''; this.syncSearch(); this.renderBody(); search.focus(); });
     const bar = tools.createDiv({ cls: 'fd-dochub-toolbar', attr: { role: 'toolbar', 'aria-label': '知识中心工具' } });
     const theme = bar.createEl('button', { cls: 'fd-dochub-tbtn fd-dochub-theme', attr: { type: 'button', title: '切换主题（T）', 'aria-keyshortcuts': 'T' } });
@@ -190,12 +217,17 @@ export class DocHubView extends ItemView {
       if (option) { this.setStyle(option.dataset.styleId as DocHubStyleId); this.closeMenu(true); }
     });
     menu.addEventListener('keydown', event => this.onMenuKey(event));
-    const filters = root.createDiv({ cls: 'fd-dochub-filters' });
-    const list = root.createDiv({ cls: 'fd-dochub-list' });
-    this.els = { root, sub, tabs, filters, list, searchBox, theme, preset, presetName, menu, full, search };
+    const filters = pane.createDiv({ cls: 'fd-dochub-filters' });
+    const list = pane.createDiv({ cls: 'fd-dochub-list' });
+    this.els = { root, aside, scroll, back, forward, crumb, sub, tabs, filters, list, searchBox, theme, preset, presetName, menu, full, search };
     this.registerDomEvent(root, 'keydown', event => {
       const target = event.target as HTMLElement;
-      const action = resolveKey(event.key, ['INPUT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable || !!target.closest?.('.fd-dochub-project-wrap'), event.metaKey || event.ctrlKey || event.altKey);
+      if (event.key === 'Escape' && root.hasClass('drawer-open')) {
+        root.removeClass('drawer-open');
+        root.focus();
+        return;
+      }
+      const action = resolveKey(event.key, ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable || !!target.closest?.('.fd-dochub-project-wrap'), event.metaKey || event.ctrlKey || event.altKey);
       if (action) { event.preventDefault(); this.act(action); }
     });
     // 点击菜单与触发按钮之外的位置关闭风格菜单；全屏状态变化时同步按钮。
@@ -211,18 +243,8 @@ export class DocHubView extends ItemView {
 
 
   private act(action: DocHubKeyAction): void {
-    if (action.type === 'focus-search') this.els.search.focus();
-    else if (action.type === 'tab') {
-      this.tab = action.tab;
-      if (this.tab === 'home') {
-        this.filter = { kind: 'all', query: '', showSuperseded: false };
-        this.els.search.value = '';
-        this.syncSearch();
-      }
-      this.renderAll();
-      this.els.root.scrollTop = 0;
-      this.els.tabs.querySelector<HTMLElement>('[aria-selected=true]')?.focus({ preventScroll: true });
-    }
+    if (action.type === 'focus-search') this.find();
+    else if (action.type === 'tab') this.navigate(page(action.tab));
     else if (action.type === 'theme') { this.prefs = { ...this.prefs, theme: toggleTheme(this.currentTheme()) }; this.persistPrefs(); }
     else if (action.type === 'style') this.setStyle(nextStyle(this.prefs.style));
     else if (action.type === 'fullscreen') void this.toggleFullscreen();
@@ -336,232 +358,416 @@ export class DocHubView extends ItemView {
       else await this.els.root.requestFullscreen();
     } catch (error) { new Notice(`全屏切换失败：${error instanceof Error ? error.message : String(error)}`); }
   }
-  private renderBody(): void {
-    const { sub, tabs, filters, list } = this.els, now = Date.now();
-    // 项目下拉的候选与篇数按“除项目外的其他条件”统计；其他条件无匹配时也保留所选项目，避免无意扩展范围。
-    const base = filterDocs(this.docs, { ...this.filter, project: undefined });
-    const projects = groupByProject(base);
-    if (this.filter.project && !projects.some(group => group.name === this.filter.project)) {
-      projects.push({ name: this.filter.project, docs: [], latest: 0 });
-    }
-    const visible = filterDocs(this.docs, this.filter), hidden = this.docs.filter(isHidden).length;
-    const atlasCount = this.docs.filter(doc => doc.atlas).length;
-    const waiting = this.unresolved ? ` · ${this.unresolved} 份等待解析` : '';
-    sub.setText(`${this.docs.length - atlasCount} 份文档${atlasCount ? ' · ' + atlasCount + ' 个图集' : ''}${waiting}`);
+  onProject(name: string): void {
+    if (!name.trim()) return;
+    const target = page('space', { project: name.trim() });
+    if (!this.els) this.location = target;
+    else this.navigate(target);
+  }
+
+  private projectFile(name: string): TFile | undefined {
+    if (/[\\/]/.test(name) || name.startsWith('.')) return;
+    const file = this.app.vault.getAbstractFileByPath('Notes/Projects/' + name + '.md');
+    if (!(file instanceof TFile) || file.basename !== name) return;
+    const meta = fileMetadata(this.app, file);
+    if (meta && !isHistorical(file.path, meta)) return file;
+  }
+
+  private navigate(target: KnowledgePage): void {
+    this.next = [];
+    this.move([target], this.previous);
+    if (this.previous.length > 60) this.previous.shift();
+  }
+
+  private move(from: KnowledgePage[], to: KnowledgePage[]): void {
+    const target = from.pop();
+    if (!target) return;
+    const { root, scroll, search } = this.els;
+    this.location.scroll = scroll.scrollTop;
+    to.push(this.location);
+    this.location = target;
+    this.showAllRecent = false;
+    this.projectMenuOpen = false;
+    this.cancelHover();
+    this.closeMenu(false);
+    root.removeClass('drawer-open');
+    search.value = this.filter.query;
+    this.syncSearch();
+    this.renderBody();
+    scroll.scrollTop = target.scroll;
+    root.focus({ preventScroll: true });
+  }
+
+  private find(): void {
+    const { root, scroll, search } = this.els;
+    if (this.tab === 'home') this.navigate(page('recent'));
+    else if (this.tab === 'space') this.navigate(page('recent', { project: this.filter.project }));
+    root.removeClass('drawer-open');
+    scroll.scrollTop = 0;
+    search.focus();
+    search.select();
+  }
+
+  private button(parent: HTMLElement, cls: string, text: string, action: (event: MouseEvent) => void, icon?: string) {
+    const button = parent.createEl('button', { cls: 'fd-knowledge-btn fd-knowledge-' + cls, attr: { type: 'button' } });
+    if (icon) setIcon(button.createSpan({ cls: 'fd-knowledge-icon' }), icon);
+    if (text) button.createSpan({ cls: 'fd-knowledge-label', text });
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  private iconButton(parent: HTMLElement, icon: string, label: string, action: () => void) {
+    const button = this.button(parent, 'icon-btn', '', action, icon);
+    button.title = label;
+    button.setAttr('aria-label', label);
+    return button;
+  }
+
+  private tone(name?: string): string {
+    return 'tone-' + ((name && this.projectColors.get(name)) || 0);
+  }
+
+  private sidebar(space: ReturnType<typeof knowledgeSpace>): void {
+    const { tabs, crumb, back, forward } = this.els;
+    back.toggleAttribute('disabled', !this.previous.length);
+    forward.toggleAttribute('disabled', !this.next.length);
+    crumb.empty();
+    this.button(crumb, 'trail', '知识库', () => this.navigate(page('home')));
+    setIcon(crumb.createSpan({ cls: 'fd-knowledge-icon' }), 'chevron-right');
+    crumb.createEl('strong', { text: this.tab === 'space' ? this.filter.project : TITLES[this.tab] });
+    const top = tabs.scrollTop;
     tabs.empty();
-    const pending = visible.filter(doc => this.warnings.has(doc.path));
-    const counts = {
-      recent: visible.length, project: this.filter.project ? Number(visible.length > 0) : projects.length,
-      pinned: visible.filter(doc => doc.pinned).length, review: pending.length,
+    const nav = (tab: DocHubTab, icon: string, label = TITLES[tab]) => {
+      const link = this.button(tabs, 'nav-item', label, () => this.navigate(page(tab)), icon);
+      if (this.tab === tab) link.setAttr('aria-current', 'page');
+      if (tab === 'review' && space.pending.length) link.createSpan({ cls: 'fd-knowledge-total', text: String(space.pending.length) });
+      return link;
     };
-    for (const [id, label] of TABS) {
-      const button = tabs.createEl('button', { cls: `fd-dochub-tab${this.tab === id ? ' is-on' : ''}`, attr: { role: 'tab', 'aria-selected': String(this.tab === id) } });
-      button.createSpan({ text: label });
-      if (id !== 'home') button.createSpan({ cls: 'fd-dochub-count', text: String(counts[id]) });
-      button.addEventListener('click', () => this.act({ type: 'tab', tab: id }));
+    nav('home', 'house');
+    nav('topics', 'layers');
+    nav('recent', 'library');
+    nav('review', 'flag');
+    nav('history', 'history');
+    nav('project', 'folders', '项目空间').addClass('is-section');
+    for (const { name, docs } of space.projects) {
+      const active = this.tab === 'space' && name === this.filter.project;
+      const link = this.button(tabs, 'nav-item', name, () => this.onProject(name));
+      link.addClass(this.tone(name), 'is-project');
+      link.title = name;
+      setIcon(link.createSpan({ cls: 'fd-knowledge-icon' }), active ? 'chevron-down' : 'chevron-right');
+      if (active) {
+        link.setAttr('aria-current', 'page');
+        const nested = tabs.createDiv({ cls: 'fd-knowledge-children' });
+        const entries = readingEntries(docs);
+        for (const doc of entries.slice(0, 5)) {
+          this.button(nested, 'nav-item', doc.title, event => this.openDoc(doc, event.ctrlKey || event.metaKey)).title = doc.title;
+        }
+        if (entries.length > 5) this.button(nested, 'link', '查看全部', () => this.navigate(page('topics', { project: name })));
+      }
     }
+    nav('pinned', 'bookmark', '快捷访问 · 收藏').addClass('is-section');
+    for (const doc of pinnedDocs(space.entries).slice(0, 5)) {
+      this.button(tabs, 'nav-item', doc.title, event => this.openDoc(doc, event.ctrlKey || event.metaKey), 'bookmark').title = doc.title;
+    }
+    tabs.scrollTop = top;
+  }
+
+  private renderBody(): void {
+    const { sub, filters, list, searchBox } = this.els;
+    const space = knowledgeSpace(this.docs, this.warnings);
+    this.projectColors = new Map(space.projects.map((group, i) => [group.name, i % 4]));
+    this.sidebar(space);
+    sub.empty();
     filters.empty();
-    const chip = (text: string, on: boolean, click: () => void) => {
-      const el = filters.createEl('button', { cls: `fd-dochub-chip${on ? ' is-on' : ''}`, text, attr: { 'aria-pressed': String(on) } });
-      el.addEventListener('click', click);
-    };
-    chip('全部', this.filter.kind === 'all', () => { this.filter.kind = 'all'; this.renderBody(); });
-    for (const [kind, label] of Object.entries(DOC_HUB_KIND_LABELS)) chip(label, this.filter.kind === kind, () => { this.filter.kind = kind as DocHubDoc['kind']; this.renderBody(); });
-    this.renderProjectMenu(filters, projects, base.length);
-    chip('仅共享', !!this.filter.sharedOnly, () => { this.filter.sharedOnly = !this.filter.sharedOnly; this.renderBody(); });
-    if (this.filter.topic) chip(`#${this.filter.topic} ×`, true, () => { this.filter.topic = undefined; this.renderBody(); });
-    filters.createSpan({ cls: 'fd-dochub-spacer' });
-    chip(`显示已取代/归档（${hidden}）`, this.filter.showSuperseded, () => { this.filter.showSuperseded = !this.filter.showSuperseded; this.renderBody(); });
     list.empty();
+    const landing = this.tab === 'home' || this.tab === 'space';
+    searchBox.hidden = landing;
+    filters.hidden = landing;
     if (this.loading) { this.empty('正在读取资料…'); return; }
-    if (!this.docs.length && this.unresolved) { this.empty('等待 Obsidian 解析文档属性…'); return; }
-    if (this.tab === 'home') {
-      const { kind, query, project, sharedOnly, topic, showSuperseded } = this.filter;
-      if (kind !== 'all' || query.trim() || project || sharedOnly || topic || showSuperseded) {
-        list.createEl('h2', { cls: 'fd-dochub-group', text: `筛选结果 · ${visible.length}` });
-        this.renderRecent(visible, now);
-      } else this.renderHome(visible, pending, now);
-    } else if (this.tab === 'review') {
-      list.createDiv({ cls: 'fd-dochub-banner', text: '请打开原文和关联资料核对提示。已回看只记录阅读日期，不代表事实仍然有效，也不会消除提示。这里只列当前资料。' });
-      if (pending.length) this.renderGrid(pending.sort((a, b) => b.mtime - a.mtime), now, false);
-      else this.empty('当前筛选范围内没有待核对的资料');
-    } else if (this.tab === 'recent') this.renderRecent(visible, now);
-    else if (this.tab === 'project') this.renderProjects(visible, now);
-    else this.renderPinned(visible, now);
-  }
-
-  private relationButton(parent: HTMLElement, doc: DocHubDoc): void {
-    if (!this.onRelations) return;
-    const button = parent.createEl('button', { cls: 'fd-dochub-action', text: '查看关联', attr: { 'aria-label': `查看关联 · ${doc.title}` } });
-    button.addEventListener('click', () => {
-      try { this.onRelations?.(this.fileOf(doc)); }
-      catch (error) { new Notice(`无法查看关联：${error instanceof Error ? error.message : String(error)}`); }
-    });
-  }
-
-  private renderHome(docs: DocHubDoc[], pending: DocHubDoc[], now: number): void {
-    const home = knowledgeHome(docs);
-    if (!home.recent.length) {
-      if (docs.length) this.renderRecent(docs, now);
-      else this.empty('还没有可显示的资料。可开启“显示已取代/归档”查找历史资料。');
+    if (this.unresolved) sub.createDiv({ cls: 'fd-knowledge-note', text: this.unresolved + ' 份资料等待 Obsidian 解析属性' });
+    if (this.tab === 'home') { this.renderHome(space); return; }
+    const { base, visible, projects } = matchingDocs(this.docs, this.location, this.warnings);
+    if (this.tab === 'space') { this.renderSpace(visible); return; }
+    const hints = {
+      recent: '按最近修改时间排列，打开标题阅读原文。',
+      topics: '按主题标签查找导读和相关笔记。',
+      pinned: '置顶的资料按回看时间排列，未回看的排在最前。',
+      project: '共享资料会同时出现在它关联的项目中。',
+      review: '打开原文并查看关联依据。已回看只记录阅读日期，不会消除核对提示。',
+      history: '只显示已取代或归档的资料。',
+    };
+    this.title(TITLES[this.tab], visible.length + ' 份 · ' + hints[this.tab]);
+    this.renderFilters(projects, base.length);
+    if (!visible.length) {
+      this.empty(this.tab === 'pinned' ? '没有匹配的收藏。点击资料旁的书签即可置顶。' : '没有匹配的资料，可切换项目或清除筛选。');
       return;
     }
-    const root = this.els.list.createDiv({ cls: 'fd-knowledge-home' });
-    const navigate = (tab: DocHubTab, filter: Partial<DocHubFilter> = {}) => {
-      Object.assign(this.filter, filter);
-      if (filter.project) this.projectOpen.set(filter.project, true);
-      this.act({ type: 'tab', tab });
+    if (this.tab === 'project') this.renderProjects(visible);
+    else if (this.tab === 'topics') this.renderTopics(visible);
+    else if (this.tab === 'pinned') this.rows(list, pinnedDocs(visible), 'saved');
+    else if (this.tab === 'review') this.rows(list, [...visible].sort((a, b) => b.mtime - a.mtime), 'review');
+    else this.renderRecent(visible);
+  }
+
+  private renderFilters(projects: ProjectGroup[], total: number): void {
+    const { filters } = this.els;
+    const chip = (text: string, on: boolean, click: () => void) => {
+      const el = filters.createEl('button', { cls: 'fd-dochub-chip' + (on ? ' is-on' : ''), text, attr: { 'aria-pressed': String(on) } });
+      el.addEventListener('click', () => { click(); this.showAllRecent = false; this.renderBody(); });
     };
-    const section = (parent: HTMLElement, heading: string, link: string, open: () => void) => {
-      const block = parent.createEl('section', { cls: 'fd-knowledge-section' });
-      const header = block.createDiv({ cls: 'fd-knowledge-heading' });
-      header.createEl('h2', { text: heading });
-      header.createEl('button', { cls: 'fd-knowledge-link', text: link }).addEventListener('click', open);
-      return block;
-    };
-    const row = (parent: HTMLElement, doc: DocHubDoc, detail: string, warning = false) => {
-      const line = parent.createDiv({ cls: 'fd-knowledge-row' });
-      const link = line.createEl('button', { cls: 'fd-knowledge-doc', attr: { title: doc.path } });
-      setIcon(link.createSpan({ cls: `fd-knowledge-icon is-${doc.kind}` }), doc.pinned ? 'pin' : 'file-text');
-      const copy = link.createSpan({ cls: 'fd-knowledge-copy' });
-      copy.createEl('strong', { text: doc.title });
-      if (doc.status.toLowerCase() === 'draft') detail = '草稿 · ' + detail;
-      copy.createSpan({ cls: warning ? 'fd-knowledge-warning' : 'fd-knowledge-note', text: detail });
-      link.addEventListener('click', event => this.openDoc(doc, event.ctrlKey || event.metaKey));
-      link.addEventListener('mouseenter', event => this.scheduleHover(link, doc, event));
-      link.addEventListener('mouseleave', () => this.cancelHover());
-      this.relationButton(line, doc);
-    };
-    if (home.projects.length) {
-      const projects = section(root, '项目入口', '全部项目', () => navigate('project'));
-      const cards = projects.createDiv({ cls: 'fd-knowledge-projects' });
-      for (const group of home.projects) {
-        const card = cards.createEl('button', { cls: 'fd-knowledge-project', attr: { title: group.name } });
-        setIcon(card.createSpan({ cls: 'fd-knowledge-icon' }), 'folder-open');
-        card.createEl('strong', { text: group.name });
-        const shared = group.docs.filter(doc => doc.projects.length > 1).length;
-        card.createSpan({ cls: 'fd-knowledge-note', text: `${group.docs.length} 份资料 · ${shared} 份共享` });
-        card.addEventListener('click', () => navigate('project', { project: group.name }));
+    chip('全部', this.filter.kind === 'all', () => { this.filter.kind = 'all'; });
+    for (const [kind, label] of Object.entries(DOC_HUB_KIND_LABELS)) {
+      if (kind !== 'atlas' || this.tab !== 'topics' && this.tab !== 'review') {
+        chip(label, this.filter.kind === kind, () => { this.filter.kind = kind as DocHubDoc['kind']; });
       }
     }
-    const columns = root.createDiv({ cls: 'fd-knowledge-columns' });
-    const primary = columns.createDiv();
-    const secondary = columns.createDiv();
-    if (home.topics.length) {
-      const topics = section(primary, '常用主题', '全部资料', () => navigate('recent'));
-      const tags = topics.createDiv({ cls: 'fd-knowledge-topics' });
-      for (const [topic, count] of home.topics) {
-        const button = tags.createEl('button', { cls: 'fd-dochub-chip', text: `#${topic} · ${count}` });
-        button.addEventListener('click', () => navigate('recent', { topic }));
+    this.renderProjectMenu(filters, projects, total);
+    chip('仅共享', !!this.filter.sharedOnly, () => { this.filter.sharedOnly = !this.filter.sharedOnly; });
+    if (this.tab === 'topics') {
+      const tags = new Set(this.docs.filter(doc => !isHidden(doc)).flatMap(doc => doc.topics ?? []));
+      if (this.filter.topic) tags.add(this.filter.topic);
+      if (tags.size) {
+        const select = filters.createEl('select', { cls: 'fd-knowledge-tags', attr: { 'aria-label': '按主题标签筛选' } });
+        select.createEl('option', { text: '全部标签', attr: { value: '' } });
+        for (const tag of [...tags].sort((a, b) => a.localeCompare(b))) {
+          select.createEl('option', { text: '#' + tag, attr: { value: tag } });
+        }
+        select.value = this.filter.topic ?? '';
+        select.addEventListener('change', () => {
+          this.filter.topic = select.value || undefined;
+          this.renderBody();
+          filters.querySelector('select')?.focus();
+        });
       }
     }
-    const common = section(primary, '常用文档', '常驻', () => navigate('pinned'));
-    for (const doc of home.common) {
-      const basis = [doc.pinned ? '已置顶' : '', doc.projects.length > 1 ? '跨项目共享' : '', ...doc.projects].filter(Boolean);
-      row(common, doc, basis.join(' · '));
+    if (['recent', 'project', 'pinned'].includes(this.tab)) {
+      chip('显示已取代/归档', this.filter.showSuperseded, () => { this.filter.showSuperseded = !this.filter.showSuperseded; });
     }
-    if (!home.common.length) common.createDiv({ cls: 'fd-knowledge-note', text: '在文档卡片上点“置顶”，即可在这里快速打开。' });
-    const recent = section(primary, '最近变化', '查看全部', () => navigate('recent'));
-    for (const doc of home.recent) row(recent, doc, [`${agoText(doc.mtime, now)}修改`, DOC_HUB_KIND_LABELS[doc.kind], ...doc.projects].join(' · '));
-    const review = section(secondary, '待核对', `查看 ${pending.length} 份`, () => navigate('review'));
-    for (const doc of pending.slice(0, 3)) row(review, doc, this.warnings.get(doc.path)![0], true);
-    if (!pending.length) review.createDiv({ cls: 'fd-knowledge-note', text: '当前资料没有核对提示。' });
-    if (home.shared) {
-      const shared = section(secondary, '共享知识', `查看 ${home.shared} 份`, () => navigate('recent', { sharedOnly: true }));
-      const links = shared.createDiv({ cls: 'fd-knowledge-topics' });
-      for (const group of home.sharedProjects) {
-        const button = links.createEl('button', { cls: 'fd-dochub-chip', text: `${group.name} · ${group.docs.length}` });
-        button.addEventListener('click', () => navigate('project', { sharedOnly: true, project: group.name }));
-      }
-      shared.createDiv({ cls: 'fd-knowledge-note', text: '在“按项目”中选择“仅共享”，查看同时关联多个项目的资料。' });
+    if (this.filter.query || this.filter.kind !== 'all' || this.filter.sharedOnly || this.filter.project || this.filter.topic) {
+      this.button(filters, 'link', '清除筛选', () => this.navigate(page(this.tab)));
     }
   }
 
-  private renderRecent(docs: DocHubDoc[], now: number): void {
-    const groups = groupRecent(docs, now);
-    let shown = 0;
-    for (const group of groups) {
-      const take = group.docs.slice(0, this.showAllRecent ? Infinity : Math.max(0, RECENT_CAP - shown));
-      shown += take.length;
-      if (!take.length) continue;
-      const heading = this.els.list.createEl('h2', { cls: 'fd-dochub-group', text: group.label });
-      heading.createSpan({ cls: 'fd-dochub-count', text: String(group.docs.length) });
-      this.renderGrid(take, now, false);
-    }
-    if (shown < docs.length) this.els.list.createEl('button', { cls: 'fd-dochub-chip fd-dochub-more', text: `显示全部 ${docs.length} 份` }).addEventListener('click', () => { this.showAllRecent = true; this.renderBody(); });
-    if (!docs.length) this.empty('没有匹配的文档');
+  private title(heading: string, caption: string): HTMLElement {
+    const header = this.els.sub.createDiv({ cls: 'fd-knowledge-title' });
+    const text = header.createDiv();
+    text.createEl('h1', { text: heading });
+    text.createDiv({ cls: 'fd-knowledge-note', text: caption });
+    return header;
   }
-  private renderProjects(docs: DocHubDoc[], now: number): void {
-    const groups = groupByProject(docs).filter(group => !this.filter.project || group.name === this.filter.project);
-    groups.forEach((group, index) => {
+
+  private section(title: string, link?: string, action?: () => void): HTMLElement {
+    const header = this.els.list.createDiv({ cls: 'fd-knowledge-heading' });
+    header.createEl('h2', { text: title });
+    if (link && action) this.button(header, 'link', link, action, 'chevron-right');
+    return header;
+  }
+
+  private renderHome(space: ReturnType<typeof knowledgeSpace>): void {
+    const { list } = this.els;
+    const { current, projects, guides, entries } = space;
+    const home = knowledgeHome(current);
+    const title = this.title('知识首页', `${projects.length} 个项目 · ${guides.length} 篇主题导读 · ${current.length} 份当前资料`);
+    this.button(title, 'tool', '查找资料', () => this.find(), 'search');
+    if (!current.length) {
+      this.empty('暂无当前资料。可在历史中查看已归档或被取代的资料。');
+      return;
+    }
+    if (projects.length) {
+      const cards = list.createDiv({ cls: 'fd-knowledge-projects' });
+      for (const group of projects.slice(0, 2)) {
+        const card = this.button(cards, 'project', '', () => this.onProject(group.name));
+        this.cover(card, group.name, group.docs);
+      }
+      if (cards.childElementCount < projects.length) this.button(list, 'more', '全部项目', () => this.navigate(page('project')), 'chevron-right');
+    }
+    if (entries.length) {
+      const header = this.section(guides.length ? '按问题阅读' : '从资料开始阅读');
+      const assign = (name?: string) => {
+        const button = this.button(header, 'filter', name ?? '全部', () => {
+          this.filter.project = name;
+          this.renderBody();
+        });
+        button.setAttr('aria-pressed', String(name === this.filter.project));
+      };
+      const featured = projects.length > 1 ? projects.slice(0, 2) : [];
+      if (!featured.some(group => group.name === this.filter.project)) this.filter.project = undefined;
+      if (featured.length) {
+        assign();
+        for (const group of featured) assign(group.name);
+      }
+      const candidates = entries.filter(doc => !this.filter.project || doc.projects.includes(this.filter.project));
+      const scoped = candidates.some(doc => doc.guide) ? candidates.filter(doc => doc.guide) : candidates;
+      this.rows(list, scoped.slice(0, 4), 'topic');
+      if (!scoped.length) list.createDiv({ cls: 'fd-knowledge-note', text: '该项目暂无可阅读的笔记。' });
+      this.button(list, 'more', '查看全部主题', () => this.navigate(page('topics', { project: this.filter.project })), 'chevron-right');
+    }
+    this.section('最近维护', '查看资料库', () => this.navigate(page('recent')));
+    this.rows(list, home.recent.length ? home.recent : current.slice(0, 4), 'brief');
+    if (home.topics.length) {
+      this.section('常用主题');
+      const tags = list.createDiv({ cls: 'fd-knowledge-links' });
+      for (const [topic, count] of home.topics) this.button(tags, 'tool', '#' + topic + ' · ' + count, () => this.navigate(page('topics', { topic })));
+    }
+    if (home.shared) {
+      this.section('共享知识', '查看 ' + home.shared + ' 份', () => this.navigate(page('recent', { sharedOnly: true })));
+      this.rows(list, current.filter(doc => doc.projects.length > 1 && !doc.atlas).slice(0, 4), 'brief');
+    }
+  }
+
+  private cover(parent: HTMLElement, name: string, docs: DocHubDoc[], hero = false): void {
+    const tone = this.tone(name);
+    parent.addClass(tone);
+    const green = tone === 'tone-0' || tone === 'tone-2';
+    projectCover(parent, green);
+    const file = this.projectFile(name);
+    const meta = file && fileMetadata(this.app, file);
+    const summary = [meta?.summary, meta?.description].find((value): value is string => typeof value === 'string' && !!value.trim());
+    const tags = [...new Set(docs.flatMap(doc => doc.topics ?? []))].slice(0, 3).join(' · ');
+    const heading = parent.createSpan({ cls: 'fd-knowledge-name' });
+    setIcon(heading.createSpan({ cls: 'fd-knowledge-icon' }), green ? 'leaf' : 'layers');
+    heading.createEl('strong', { text: hero ? '项目空间' : name });
+    if (hero) parent.createEl('h1', { text: name });
+    const count = docs.filter(doc => doc.guide).length + ' 篇导读 · ' + docs.length + ' 份资料';
+    parent.createSpan({ cls: 'fd-knowledge-summary', text: summary || tags || (hero ? count : '项目资料') });
+    if (!hero) setIcon(parent.createSpan({ cls: 'fd-knowledge-stats', text: count }).createSpan({ cls: 'fd-knowledge-icon' }), 'arrow-right');
+    parent.title = name;
+  }
+
+  private renderSpace(docs: DocHubDoc[]): void {
+    const { list } = this.els;
+    const name = this.filter.project!;
+    const { current, guides, pending, entries } = knowledgeSpace(docs, this.warnings);
+    this.cover(list.createDiv({ cls: 'fd-knowledge-hero' }), name, current, true);
+    const bar = list.createDiv({ cls: 'fd-knowledge-switch' });
+    const tab = (id: ProjectSection, label: string, count: number) => {
+      const button = this.button(bar, 'filter', label + ' ' + count, () => this.navigate(page('space', { project: name }, id)));
+      button.setAttr('aria-pressed', String(this.location.section === id));
+    };
+    tab('topics', guides.length ? '主题导读' : '阅读入口', guides.length || entries.length);
+    tab('docs', '资料', current.length);
+    tab('review', '待核对', pending.length);
+    const file = this.projectFile(name);
+    if (file) {
+      this.button(bar, 'link', '项目卡', () => {
+        void this.app.workspace.getLeaf('tab').openFile(file).catch(() => new Notice('未能打开项目卡。'));
+      }, 'arrow-up-right');
+      if (this.onRelations) this.iconButton(bar, 'panel-right', '查看项目关联', () => this.onRelations?.(file));
+    }
+    if (this.location.section === 'review') {
+      this.rows(list, pending, 'review');
+      if (!pending.length) this.empty('该项目没有待核对的当前资料。');
+    } else if (this.location.section === 'docs') {
+      this.rows(list, current, 'library');
+      if (!current.length) this.empty('该项目没有当前资料。');
+    } else {
+      this.renderTopics(guides.length ? guides : entries);
+      if (!entries.length) this.empty('该项目暂无阅读入口，可切换到资料查看。');
+      const shared = current.filter(doc => doc.projects.length > 1);
+      if (shared.length) {
+        this.section('关联项目', '查看共享资料', () => this.navigate(page('recent', { project: name, sharedOnly: true })));
+        const links = list.createDiv({ cls: 'fd-knowledge-links' });
+        for (const group of groupByProject(shared)) {
+          if (group.name !== name) this.button(links, 'tool', group.name, () => this.onProject(group.name), 'folder');
+        }
+      }
+    }
+    const history = this.docs.filter(doc => isHidden(doc) && doc.projects.includes(name));
+    if (history.length) this.button(list, 'more', '历史资料 · ' + history.length, () => this.navigate(page('history', { project: name })), 'history');
+  }
+
+  private renderTopics(docs: DocHubDoc[]): void {
+    for (const [title, items] of readingGroups(docs)) {
+      this.section(title);
+      this.rows(this.els.list, items, 'topic');
+    }
+  }
+
+  private renderProjects(docs: DocHubDoc[]): void {
+    for (const group of groupByProject(docs)) {
+      if (this.filter.project && this.filter.project !== group.name) continue;
       const details = this.els.list.createEl('details', { cls: 'fd-dochub-project' });
-      details.open = this.projectOpen.get(group.name) ?? (index < 3 || !!this.filter.query || !!this.filter.project);
-      details.addEventListener('toggle', () => this.projectOpen.set(group.name, details.open));
+      details.open = !!this.filter.project || !!this.filter.query;
       const summary = details.createEl('summary');
       summary.createSpan({ cls: 'fd-dochub-project-name', text: group.name });
-      summary.createSpan({ cls: 'fd-dochub-count', text: `${group.docs.length} 份` });
-      summary.createSpan({ cls: 'fd-dochub-last', text: `最近 ${agoText(group.latest, now)}` });
-      const project = this.app.vault.getAbstractFileByPath('Notes/Projects/' + group.name + '.md');
-      if (this.onRelations && project instanceof TFile && project.basename === group.name) {
-        const links = details.createDiv({ cls: 'fd-knowledge-project-links' });
-        links.createEl('button', { cls: 'fd-knowledge-link', text: '查看项目关联' })
-          .addEventListener('click', () => this.onRelations?.(project));
-        links.createEl('button', { cls: 'fd-knowledge-link', text: '打开项目卡' })
-          .addEventListener('click', () => {
-            void this.app.workspace.getLeaf('tab').openFile(project).catch(() => new Notice('未能打开项目卡。'));
-          });
-      }
-      this.renderGrid(group.docs, now, false, details);
+      summary.createSpan({ cls: 'fd-dochub-count', text: group.docs.length + ' 份' });
+      if (group.name !== UNLINKED_PROJECT) this.button(details, 'link', '进入项目空间', () => this.onProject(group.name), 'arrow-right');
+      this.rows(details, group.docs, 'library');
+    }
+  }
+
+  private renderRecent(docs: DocHubDoc[]): void {
+    let shown = 0;
+    for (const group of groupRecent(docs, Date.now())) {
+      const take = group.docs.slice(0, this.showAllRecent ? Infinity : Math.max(0, RECENT_CAP - shown));
+      if (!take.length) break;
+      shown += take.length;
+      this.section(group.label + ' · ' + group.docs.length);
+      this.rows(this.els.list, take, 'library');
+    }
+    if (shown < docs.length) this.button(this.els.list, 'more', '显示全部 ' + docs.length + ' 份', () => {
+      this.showAllRecent = true;
+      this.renderBody();
     });
-    if (!groups.length) this.empty('没有匹配的文档');
   }
-  private renderPinned(docs: DocHubDoc[], now: number): void {
-    const pinned = pinnedDocs(docs);
-    this.els.list.createDiv({ cls: 'fd-dochub-banner', text: '从未回看（无 reviewed）的排最前；其余按“距上次回看”最久排前。绿 < 7 天，黄 < 30 天，红 ≥ 30 天。置顶会刷新修改时间，所以不用修改时间判断回看。' });
-    if (pinned.length) this.renderGrid(pinned, now, true);
-    else this.empty('没有常驻文档。在任意卡片上点“置顶”，或给文档 frontmatter 加 pinned: true。');
-  }
+
   private empty(text: string): void { this.els.list.createDiv({ cls: 'fd-dochub-empty', text }); }
 
-  private renderGrid(docs: DocHubDoc[], now: number, showFreshness: boolean, parent: HTMLElement = this.els.list): void {
-    const grid = parent.createDiv({ cls: 'fd-dochub-grid' });
-    for (const doc of docs) this.renderCard(grid, doc, now, showFreshness);
-  }
-  private renderCard(grid: HTMLElement, doc: DocHubDoc, now: number, showFreshness: boolean): void {
-    if (doc.atlas) { this.renderAtlasCard(grid, doc, now); return; }
-    // 常驻视角里全部都是置顶，标记没有信息量；其余视角里置顶状态不能只靠 hover 才出现的按钮文字来表达。
-    const marked = doc.pinned && !showFreshness;
-    const card = grid.createDiv({ cls: `fd-dochub-card is-${doc.kind}${isHidden(doc) ? ' is-dim' : ''}${marked ? ' is-pinned' : ''}`, attr: { role: 'link', tabindex: '0', title: doc.path } });
-    // 置顶角标放右上角（左侧已有类型色条），常驻可见，不依赖悬停。
-    if (marked) setIcon(card.createDiv({ cls: 'fd-dochub-pinbadge', attr: { 'aria-label': '已置顶', title: '已置顶' } }), 'pin');
-    card.createDiv({ cls: 'fd-dochub-title', text: doc.title });
-    card.createDiv({ cls: 'fd-dochub-desc', text: doc.summary });
-    if (this.tab === 'review') {
-      for (const reason of this.warnings.get(doc.path) ?? []) card.createDiv({ cls: 'fd-knowledge-warning', text: reason });
-      const date = doc.reviewedAt === null ? '尚未回看' : `上次回看 ${formatLocalDate(new Date(doc.reviewedAt))}`;
-      card.createDiv({ cls: 'fd-knowledge-note', text: date });
+  private rows(parent: HTMLElement, docs: DocHubDoc[], mode: 'brief' | 'topic' | 'library' | 'saved' | 'review'): void {
+    const now = Date.now();
+    for (const doc of docs) {
+      if (doc.atlas) { this.renderAtlasCard(parent, doc, now); continue; }
+      const row = parent.createDiv({ cls: 'fd-knowledge-row is-' + mode + ' ' + this.tone(doc.projects[0]) });
+      const link = this.button(row, 'doc', '', event => this.openDoc(doc, event.ctrlKey || event.metaKey, mode === 'review' || !!doc.guide),
+        mode === 'review' ? 'flag' : doc.guide ? 'book-open' : doc.kind === 'plan' ? 'layers' : doc.kind === 'research' ? 'flask-conical' : 'file-text');
+      link.title = doc.path;
+      const copy = link.createSpan({ cls: 'fd-knowledge-copy' });
+      copy.createEl('strong', { text: doc.title });
+      if (mode === 'review') {
+        for (const reason of this.warnings.get(doc.path) ?? []) copy.createSpan({ cls: 'fd-knowledge-warning', text: reason });
+        copy.createSpan({ cls: 'fd-knowledge-note', text: doc.reviewedAt === null ? '尚未回看' : '上次回看 ' + formatLocalDate(new Date(doc.reviewedAt)) });
+      } else if (mode !== 'brief' && doc.summary) copy.createSpan({ cls: 'fd-knowledge-note', text: doc.summary });
+      const details = [
+        isHidden(doc) ? '历史' : '', doc.status,
+        mode === 'topic' && !doc.guide || mode === 'library' || mode === 'review' ? DOC_HUB_KIND_LABELS[doc.kind] : '',
+        mode === 'library' && doc.guide ? '主题导读' : '',
+        mode === 'brief' || this.tab === 'space' ? (doc.projects.length > 1 ? doc.projects.length + ' 项目共享' : '') : doc.projects.join(' · '),
+      ].filter(Boolean);
+      if (details.length) {
+        const meta = link.createSpan({ cls: 'fd-knowledge-meta', text: details.join(' · ') });
+        meta.title = details.join(' · ');
+      }
+      if (mode === 'saved') {
+        const badge = reviewBadge(doc, now);
+        link.createSpan({ cls: 'fd-dochub-when is-' + badge.tone, text: badge.text });
+      }
+      if (mode === 'brief' || mode === 'library') link.createSpan({ cls: 'fd-knowledge-date', text: formatLocalDate(new Date(doc.mtime)).replace(/-/g, '/') });
+      link.addEventListener('mouseenter', event => this.scheduleHover(link, doc, event));
+      link.addEventListener('mouseleave', () => this.cancelHover());
+      if (doc.pinned && mode !== 'brief' && mode !== 'topic') {
+        this.iconButton(row, 'check-check', '已回看 · ' + doc.title, () => void this.write(
+          () => markReviewed(this.processor, this.fileOf(doc), new Date()),
+          () => { doc.reviewedAt = new Date().setHours(0, 0, 0, 0); new Notice('已记录回看日期'); },
+        ));
+      }
+      const pin = this.iconButton(row, 'bookmark', (doc.pinned ? '取消置顶' : '置顶到收藏') + ' · ' + doc.title, () => void this.write(
+        () => setPinned(this.processor, this.fileOf(doc), !doc.pinned), () => { doc.pinned = !doc.pinned; },
+      ));
+      pin.addClass('is-bookmark');
+      pin.setAttr('aria-pressed', String(doc.pinned));
+      if (this.onRelations) {
+        const pick = this.iconButton(row, 'panel-right', '查看关联 · ' + doc.title, () => {
+          try {
+            this.onRelations?.(this.fileOf(doc));
+            this.selectedPath = doc.path;
+            this.els.list.querySelectorAll('.is-picked').forEach(node => node.removeClass('is-picked'));
+            row.addClass('is-picked');
+          } catch (error) { new Notice('无法查看关联：' + String(error)); }
+        });
+        pick.addClass('is-picker');
+        if (this.selectedPath === doc.path) row.addClass('is-picked');
+      }
     }
-    const meta = card.createDiv({ cls: 'fd-dochub-meta' });
-    meta.createSpan({ cls: 'fd-dochub-pill is-kind', text: DOC_HUB_KIND_LABELS[doc.kind] });
-    if (isHidden(doc)) meta.createSpan({ cls: 'fd-dochub-pill', text: '历史' });
-    if (doc.status) meta.createSpan({ cls: `fd-dochub-pill is-status-${doc.status.toLowerCase().replace(/[^a-z-]/g, '')}`, text: doc.status });
-    for (const name of doc.projects.slice(0, 2)) meta.createSpan({ cls: 'fd-dochub-pill is-project', text: name });
-    if (doc.projects.length > 2) meta.createSpan({ cls: 'fd-dochub-pill', text: `+${doc.projects.length - 2}` });
-    const badge = showFreshness ? reviewBadge(doc, now) : null;
-    meta.createSpan({ cls: `fd-dochub-when${badge ? ` is-${badge.tone}` : ''}`, text: badge ? badge.text : agoText(doc.mtime, now) });
-    const actions = card.createDiv({ cls: 'fd-dochub-actions' });
-    this.relationButton(actions, doc);
-    const pin = actions.createEl('button', { cls: `fd-dochub-action${doc.pinned ? ' is-on' : ''}`, text: doc.pinned ? '取消置顶' : '置顶', attr: { 'aria-pressed': String(doc.pinned) } });
-    pin.addEventListener('click', () => void this.write(() => setPinned(this.processor, this.fileOf(doc), !doc.pinned), () => { doc.pinned = !doc.pinned; }));
-    if (doc.pinned) {
-      const review = actions.createEl('button', { cls: 'fd-dochub-action', text: '已回看' });
-      review.addEventListener('click', () => void this.write(() => markReviewed(this.processor, this.fileOf(doc), new Date()), () => { doc.reviewedAt = new Date().setHours(0, 0, 0, 0); }));
-    }
-    const open = (event: MouseEvent | KeyboardEvent) => this.openDoc(doc, event.metaKey || event.ctrlKey);
-    card.addEventListener('click', event => { if (!(event.target as HTMLElement).closest('button')) open(event); });
-    card.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target === card) { event.preventDefault(); event.stopPropagation(); open(event); } });
-    card.addEventListener('mouseenter', event => this.scheduleHover(card, doc, event));
-    card.addEventListener('mouseleave', () => this.cancelHover());
   }
 
   /** 图集卡：点页面预览，点带总览标识的卡片预览入口页。搜索时命中的页排前并高亮。 */
@@ -653,10 +859,22 @@ export class DocHubView extends ItemView {
     try { await run(); apply(); this.renderBody(); }
     catch (error) { new Notice(`写回失败：${error instanceof Error ? error.message : String(error)}`); }
   }
-  private openDoc(doc: DocHubDoc, newTab: boolean): void {
+  private openDoc(doc: DocHubDoc, newTab: boolean, withSources = !!doc.guide): void {
     try {
-      const leaf = selectContentLeaf(this.app.workspace, DOC_HUB_VIEW_TYPE, newTab);
-      void leaf.openFile(this.fileOf(doc)).then(() => this.app.workspace.setActiveLeaf(leaf, { focus: true })).catch(() => new Notice('未能打开文档，请核对文件位置。'));
+      const file = this.fileOf(doc);
+      const workspace = this.app.workspace;
+      const revealSources = () => {
+        if (withSources && !newTab) this.onRelations?.(file, true);
+      };
+      const existing = !newTab && workspace.getLeavesOfType('markdown').find(leaf =>
+        leaf.getRoot() === workspace.rootSplit && leaf.getViewState().state?.file === file.path);
+      this.els.root.removeClass('drawer-open');
+      if (existing) {
+        void workspace.revealLeaf(existing).then(revealSources).catch(() => new Notice('未能切换到已打开的文档。'));
+        return;
+      }
+      const leaf = workspace.getLeaf('tab');
+      void leaf.openFile(file).then(() => workspace.setActiveLeaf(leaf, { focus: true })).then(revealSources).catch(() => new Notice('未能打开文档，请核对文件位置。'));
     } catch (error) { new Notice(`未能打开文档：${error instanceof Error ? error.message : String(error)}`); }
   }
 }

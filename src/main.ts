@@ -232,6 +232,18 @@ export default class FlowDeskDashboardPlugin extends Plugin {
     try{await opening;}finally{this.openingMainDashboards.delete(file.path);}
   }
 
+  private async openKnowledgeProject(name: string) {
+    const workspace = this.app.workspace;
+    try {
+      await openDocHub(workspace);
+      const view = workspace.getLeavesOfType(DOC_HUB_VIEW_TYPE)[0]?.view;
+      if (view instanceof DocHubView) view.onProject(name);
+      else new Notice("知识中心尚未就绪，请重新打开。");
+    } catch {
+      new Notice("未能打开知识中心，请检查资料是否仍在当前库。");
+    }
+  }
+
   async onload() {
     await this.loadSettings();
     this.registerView(
@@ -243,11 +255,16 @@ export default class FlowDeskDashboardPlugin extends Plugin {
       if(outcome.kind!=="accepted")throw new Error(outcome.message);
     }}));
     const atlasPreview = this.atlasPreview = new AtlasPreview(this.app);
-    this.registerView(RELATIONS_VIEW, leaf => new KnowledgeRelationsView(leaf));
+    this.registerView(RELATIONS_VIEW, leaf => new KnowledgeRelationsView(leaf, (name) => {
+      void this.openKnowledgeProject(name);
+    }));
     this.registerView(DOC_HUB_VIEW_TYPE, leaf => new DocHubView(leaf, {
       prefs: () => this.settings.docHub,
       savePrefs: prefs => this.saveDocHubPrefs(prefs)
-    }, atlasPreview, file => void openKnowledgeRelations(this.app, file?.path ?? null)));
+    }, atlasPreview, (file, auto) => {
+      if (auto && this.app.workspace.getLeavesOfType(RELATIONS_VIEW).length) return;
+      void openKnowledgeRelations(this.app, file?.path ?? null);
+    }));
     this.registerMarkdownPostProcessor((element, context) => atlasPreview.addMarkdownLinks(element, context));
     this.registerHoverLinkSource?.(DOC_HUB_HOVER_SOURCE,{display:"文档中心",defaultMod:false});
     this.addRibbonIcon("layout-dashboard", "FlowDesk Dashboard", () => {

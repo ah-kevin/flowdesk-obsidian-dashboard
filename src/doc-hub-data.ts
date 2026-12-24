@@ -1,8 +1,8 @@
 // 知识中心纯函数数据层：不依赖 Obsidian 运行时，便于隔离测试。
-import { isHistorical } from './knowledge-health';
+import { isHistorical, values } from './knowledge-health';
 
 export type DocHubKind = 'doc' | 'plan' | 'research' | 'atlas';
-export type DocHubTab = 'home' | 'recent' | 'project' | 'pinned' | 'review';
+export type DocHubTab = 'home' | 'recent' | 'project' | 'pinned' | 'review' | 'topics' | 'history' | 'space';
 export type Frontmatter = Record<string, unknown>;
 
 export const DOC_HUB_KIND_LABELS: Record<DocHubKind, string> = { doc: '文档', plan: '方案', research: '调研', atlas: '图集' };
@@ -18,6 +18,8 @@ export interface DocHubDoc {
   projects: string[];
   historical?: boolean;
   topics?: string[];
+  guide?: boolean;
+  reviewReason?: string;
   mtime: number;
   pinned: boolean;
   reviewedAt: number | null;
@@ -94,7 +96,9 @@ export function buildDoc(path: string, basename: string, mtime: number, meta: Fr
   const status = fm.status === undefined || fm.status === null ? '' : String(fm.status).trim();
   const tags = flatten(fm.tags).filter((tag): tag is string => typeof tag === 'string');
   const topics = [...new Set(tags.flatMap(tag => tag.split(/[\s,，]+/)).map(tag => tag.replace(/^#/, '')).filter(Boolean))];
-  return { path, title, kind, status, historical: isHistorical(path, fm), topics, projects: projectsOf(fm), mtime, pinned: fm.pinned === true, reviewedAt: parseReviewed(fm.reviewed), summary };
+  const guide = kind === 'doc' && (fm.type === 'wiki-topic' || fm.wiki_topic === true);
+  const reviewReason = fm.review_state === 'needs_review' ? values(fm.review_reason).join(' · ') : '';
+  return { path, title, kind, status, guide, reviewReason, historical: isHistorical(path, fm), topics, projects: projectsOf(fm), mtime, pinned: fm.pinned === true, reviewedAt: parseReviewed(fm.reviewed), summary };
 }
 
 /** 图集卡沿用主文档的历史标记，置顶仍由偏好管理。 */
@@ -114,7 +118,7 @@ export function filterDocs(docs: DocHubDoc[], filter: DocHubFilter): DocHubDoc[]
     && (!filter.sharedOnly || doc.projects.length > 1)
     && (!filter.topic || doc.topics?.includes(filter.topic))
     && (!filter.project || (doc.projects.length ? doc.projects : [UNLINKED_PROJECT]).includes(filter.project))
-    && (!query || `${doc.title} ${doc.summary} ${doc.projects.join(' ')} ${doc.path} ${doc.topics?.join(' ') ?? ''}`.toLowerCase().includes(query) || !!doc.atlas?.searchText.includes(query)));
+    && (!query || `${doc.title} ${doc.summary} ${doc.reviewReason ?? ''} ${doc.projects.join(' ')} ${doc.path} ${doc.topics?.join(' ') ?? ''}`.toLowerCase().includes(query) || !!doc.atlas?.searchText.includes(query)));
 }
 
 const DAY = 86400000;
