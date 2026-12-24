@@ -96,9 +96,16 @@ export class KnowledgeSidebar {
 
     if (!(main.view instanceof DocHubView)) {
       if (!visit) return;
-      this.visit = undefined;
       const { outline, panel } = visit;
-      if (main.view.getViewType() !== 'markdown' || !outline || !panel || w.rightSplit.collapsed) return;
+      // A graph tab can sit between the hub and the next note. Restore the
+      // previous Outline only if the user kept the automatic panel visible.
+      const type = main.view.getViewType();
+      if (type === 'graph') {
+        if (panel && (w.rightSplit.collapsed || !visible(panel))) this.visit = { hub: visit.hub };
+        return;
+      }
+      this.visit = undefined;
+      if (type !== 'markdown' || !outline || !panel || w.rightSplit.collapsed) return;
       if (!this.rightTabs('outline').includes(outline) || !this.rightTabs(RELATIONS_VIEW).includes(panel))
         return;
       if (outline.parent !== panel.parent || reserved(outline) || reserved(panel) || !visible(panel)) return;

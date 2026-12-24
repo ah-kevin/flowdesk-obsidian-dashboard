@@ -86,7 +86,11 @@ async function setup(t: TestContext) {
     metadataCache: { on, resolvedLinks: {}, getFileCache: () => ({ frontmatter: { summary: 'Details' } }) },
   };
   await plugin.onload();
-  const hub = plugin.views.get('flowdesk-doc-hub')({ app: plugin.app, contentEl: new TestElement() });
+  const hub = plugin.views.get('flowdesk-doc-hub')({
+    app: plugin.app,
+    contentEl: new TestElement(),
+    getRoot: main.getRoot,
+  });
   main.view = hub;
   const activate = async (leaf: unknown) => {
     workspace.activeLeaf = leaf;
@@ -105,6 +109,7 @@ async function setup(t: TestContext) {
     main,
     card,
     enter: () => activate(main),
+    graph: () => activate({ getRoot: () => rootSplit, view: { getViewType: () => 'graph' } }),
     leave: () => activate(markdown),
     async project(name: string) {
       hub.onProject(name);
@@ -193,4 +198,98 @@ test('An asynchronous sidebar open cannot take over after returning to Markdown'
   await nextTurn();
   assert.equal(f.selected(), f.outline);
   assert.equal(f.transitions.length, 0);
+});
+
+test('A graph round trip preserves the project and restores the same outline unless the user changed tabs', async (t) => {
+  const f = await setup(t);
+  await f.enter();
+  await f.project('Studio');
+  await f.graph();
+  await f.enter();
+  assert.match(f.content.textContent, /Studio/);
+  await f.leave();
+  assert.deepEqual(f.transitions, [f.panel, f.outline]);
+
+  await f.enter();
+  await f.graph();
+  const custom = {};
+  await f.select(custom);
+  await f.enter();
+  await f.leave();
+  assert.equal(f.selected(), custom);
+});
+
+test('Graph shortcut coalesces clicks and reuses native filters without setting new view state', async (t) => {
+  const f = await setup(t);
+  const button = new TestElement('button');
+  const query = 'file:NiuSaaS tag:#wiki-topic';
+  const search = {
+    value: query,
+    getClientRects: () => [{}],
+    focus: () => {
+      focusCount++;
+    },
+  };
+  let focusCount = 0,
+    creations = 0,
+    reveals = 0;
+  const states: unknown[] = [];
+  const graph = {
+    getRoot: f.main.getRoot,
+    view: {
+      getViewType: () => 'graph',
+      containerEl: {
+        ownerDocument: { defaultView: { requestAnimationFrame: (callback: () => void) => callback() } },
+        isConnected: true,
+        querySelector: () => search,
+      },
+    },
+    setViewState: async (state: unknown) => {
+      states.push(state);
+    },
+  };
+  Object.assign(f.workspace, {
+    getLeavesOfType: (type: string) => (type === 'graph' && states.length ? [graph] : []),
+    getLeaf: (type: string) => {
+      assert.equal(type, 'tab');
+      creations++;
+      return graph;
+    },
+    revealLeaf: async (leaf: unknown) => {
+      assert.equal(leaf, graph);
+      f.workspace.activeLeaf = leaf;
+      reveals++;
+    },
+  });
+  await Promise.all([f.hub.openGraph(button), f.hub.openGraph(button)]);
+  assert.equal(reveals, 1);
+  f.workspace.activeLeaf = f.main;
+  await f.hub.openGraph(button);
+  assert.equal(creations, 1);
+  assert.equal(reveals, 2);
+  assert.deepEqual(states, [{ type: 'graph', active: true }]);
+  assert.equal(focusCount, 2);
+  assert.equal(search.value, query);
+  assert.equal(button.disabled, false);
+});
+
+test('If Graph is disabled, only the new empty tab is closed and the button stays usable', async (t) => {
+  const f = await setup(t);
+  const button = new TestElement('button');
+  let closed = 0;
+  Object.assign(f.workspace, {
+    getLeaf: () => ({
+      getViewState: () => ({ type: 'empty', pinned: false }),
+      view: { getViewType: () => 'empty' },
+      setViewState: async () => {
+        throw Error('unavailable');
+      },
+      detach: () => {
+        closed++;
+      },
+    }),
+  });
+  await f.hub.openGraph(button);
+  assert.equal(closed, 1);
+  assert.equal(button.disabled, false);
 });

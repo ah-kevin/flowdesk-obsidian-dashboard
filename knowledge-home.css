@@ -71,6 +71,7 @@
 .fd-dochub button.fd-knowledge-trail { color:var(--dh-muted); font-size:12.5px; flex:none; }
 .fd-dochub button.fd-knowledge-icon-btn { flex:none; width:30px; height:30px; justify-content:center; color:var(--dh-muted); }
 .fd-dochub button.fd-knowledge-icon-btn:hover { background:var(--kb-active); }
+.fd-dochub button.fd-knowledge-graph { width:auto; padding:0 8px; gap:5px; font-size:12.5px; color:var(--kb-accent); }
 .fd-knowledge-tools .fd-dochub-toolbar::before { display:none; }
 .fd-knowledge-scroll { flex:1; overflow:auto; overscroll-behavior:contain; }
 .fd-knowledge-pane { width:100%; max-width:980px; margin-inline:auto; padding:clamp(24px,4cqw,38px) clamp(18px,5.4cqw,54px) 64px; box-sizing:border-box; }
@@ -167,6 +168,8 @@
   .fd-dochub .fd-dochub-project-wrap .fd-dochub-menu { left:0; right:auto; }
 }
 @container reader (max-width:530px) {
+  .fd-dochub button.fd-knowledge-graph { width:30px; padding:0; }
+  .fd-knowledge-graph .fd-knowledge-label { display:none; }
   .fd-knowledge-projects { grid-template-columns:minmax(0,1fr); }
   .fd-knowledge-project .fd-knowledge-art { opacity:.78; }
   .fd-knowledge-name, .fd-knowledge-summary { max-width:60%; }

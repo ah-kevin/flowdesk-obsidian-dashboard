@@ -11670,6 +11670,9 @@ var DocHubView = class extends import_obsidian4.ItemView {
     const forward = this.iconButton(tools, "chevron-right", "\u524D\u8FDB", () => this.move(this.next, this.previous));
     const crumb = tools.createDiv({ cls: "fd-knowledge-crumb" });
     this.iconButton(tools, "search", "\u641C\u7D22\u77E5\u8BC6\uFF08/\uFF09", () => this.find());
+    const graph = this.iconButton(tools, "network", "\u6253\u5F00\u539F\u751F\u5173\u7CFB\u56FE\u8C31", () => void this.openGraph(graph));
+    graph.addClass("fd-knowledge-graph");
+    graph.createSpan({ cls: "fd-knowledge-label", text: "\u56FE\u8C31" });
     if (this.onRelations) this.iconButton(tools, "panel-right", "\u67E5\u770B\u5173\u8054", () => {
       var _a;
       const file = this.tab === "space" ? this.projectFile(this.filter.project) : void 0;
@@ -11942,6 +11945,41 @@ var DocHubView = class extends import_obsidian4.ItemView {
       else await this.els.root.requestFullscreen();
     } catch (error) {
       new import_obsidian4.Notice(`\u5168\u5C4F\u5207\u6362\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  async openGraph(button2) {
+    var _a;
+    if (button2.disabled) return;
+    button2.disabled = true;
+    const workspace = this.app.workspace;
+    let created;
+    try {
+      const doc = this.contentEl.ownerDocument;
+      if (doc.fullscreenElement === this.contentEl) await doc.exitFullscreen();
+      if (this.closed) return;
+      let leaf = workspace.getLeavesOfType("graph").find((tab) => tab.getRoot() === this.leaf.getRoot());
+      if (!leaf) {
+        leaf = workspace.getLeaf("tab");
+        created = leaf;
+        await leaf.setViewState({ type: "graph", active: true });
+      }
+      await workspace.revealLeaf(leaf);
+      if (leaf.view.getViewType() !== "graph") throw new Error("Graph view unavailable");
+      if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: true });
+      const graph = leaf;
+      const container = graph.view.containerEl;
+      (_a = container.ownerDocument.defaultView) == null ? void 0 : _a.requestAnimationFrame(() => {
+        if (workspace.activeLeaf !== graph || !container.isConnected) return;
+        const search = container.querySelector('.graph-controls .search-input-container input[type="search"]');
+        if (search == null ? void 0 : search.getClientRects().length) search.focus({ preventScroll: true });
+      });
+    } catch (e) {
+      if (created && !created.getViewState().pinned && ["empty", "unknown"].includes(created.view.getViewType())) {
+        created.detach();
+      }
+      new import_obsidian4.Notice("\u672A\u80FD\u6253\u5F00\u539F\u751F\u5173\u7CFB\u56FE\u8C31\u3002\u8BF7\u5230\u8BBE\u7F6E \u2192 \u6838\u5FC3\u63D2\u4EF6\uFF0C\u786E\u8BA4\u5DF2\u542F\u7528\u300C\u5173\u7CFB\u56FE\u8C31\u300D\u540E\u91CD\u8BD5\u3002");
+    } finally {
+      button2.disabled = false;
     }
   }
   onProject(name) {
@@ -13119,9 +13157,14 @@ var KnowledgeSidebar = class {
     const visit = this.visit;
     if (!(main.view instanceof DocHubView)) {
       if (!visit) return;
-      this.visit = void 0;
       const { outline: outline2, panel: panel2 } = visit;
-      if (main.view.getViewType() !== "markdown" || !outline2 || !panel2 || w.rightSplit.collapsed) return;
+      const type = main.view.getViewType();
+      if (type === "graph") {
+        if (panel2 && (w.rightSplit.collapsed || !visible(panel2))) this.visit = { hub: visit.hub };
+        return;
+      }
+      this.visit = void 0;
+      if (type !== "markdown" || !outline2 || !panel2 || w.rightSplit.collapsed) return;
       if (!this.rightTabs("outline").includes(outline2) || !this.rightTabs(RELATIONS_VIEW).includes(panel2))
         return;
       if (outline2.parent !== panel2.parent || reserved(outline2) || reserved(panel2) || !visible(panel2)) return;

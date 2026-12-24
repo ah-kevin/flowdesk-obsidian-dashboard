@@ -216,6 +216,9 @@ export class DocHubView extends ItemView {
     const forward = this.iconButton(tools, 'chevron-right', '前进', () => this.move(this.next, this.previous));
     const crumb = tools.createDiv({ cls: 'fd-knowledge-crumb' });
     this.iconButton(tools, 'search', '搜索知识（/）', () => this.find());
+    const graph = this.iconButton(tools, 'network', '打开原生关系图谱', () => void this.openGraph(graph));
+    graph.addClass('fd-knowledge-graph');
+    graph.createSpan({ cls: 'fd-knowledge-label', text: '图谱' });
     if (this.onRelations) this.iconButton(tools, 'panel-right', '查看关联', () => {
       const file = this.tab === 'space' ? this.projectFile(this.filter.project!) : undefined;
       this.onRelations?.(file);
@@ -403,6 +406,46 @@ export class DocHubView extends ItemView {
       else await this.els.root.requestFullscreen();
     } catch (error) { new Notice(`全屏切换失败：${error instanceof Error ? error.message : String(error)}`); }
   }
+
+  private async openGraph(button: HTMLButtonElement): Promise<void> {
+    if (button.disabled) return;
+    button.disabled = true;
+    const workspace = this.app.workspace;
+    let created: WorkspaceLeaf | undefined;
+    try {
+      const doc = this.contentEl.ownerDocument;
+      if (doc.fullscreenElement === this.contentEl) await doc.exitFullscreen();
+      if (this.closed) return;
+
+      // Reuse the native global graph without replacing its filters or a local graph.
+      let leaf = workspace.getLeavesOfType('graph').find(tab => tab.getRoot() === this.leaf.getRoot());
+      if (!leaf) {
+        leaf = workspace.getLeaf('tab');
+        created = leaf;
+        await leaf.setViewState({ type: 'graph', active: true });
+      }
+      await workspace.revealLeaf(leaf);
+      if (leaf.view.getViewType() !== 'graph') throw new Error('Graph view unavailable');
+      if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: true });
+
+      // The native filter can be collapsed or absent. Never change the graph's settings.
+      const graph = leaf;
+      const container = graph.view.containerEl;
+      container.ownerDocument.defaultView?.requestAnimationFrame(() => {
+        if (workspace.activeLeaf !== graph || !container.isConnected) return;
+        const search = container.querySelector<HTMLInputElement>('.graph-controls .search-input-container input[type="search"]');
+        if (search?.getClientRects().length) search.focus({ preventScroll: true });
+      });
+    } catch {
+      if (created && !created.getViewState().pinned && ['empty', 'unknown'].includes(created.view.getViewType())) {
+        created.detach();
+      }
+      new Notice('未能打开原生关系图谱。请到设置 → 核心插件，确认已启用「关系图谱」后重试。');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   onProject(name: string): void {
     if (!name.trim()) return;
     const target = page('space', { project: name.trim() });
