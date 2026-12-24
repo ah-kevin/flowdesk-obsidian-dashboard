@@ -9,6 +9,12 @@ export interface ReviewItem {
   evidence?: string;
   target?: string;
   sources: string[];
+  impact?: {
+    relation: 'source' | 'link' | 'semantic';
+    origin: 'project' | 'wiki' | 'delivery' | 'review';
+    action: 'verify' | 'revise' | 'reconcile' | 'add';
+    scope?: 'section' | 'document' | 'mixed';
+  };
 }
 
 export interface GovernanceReport {

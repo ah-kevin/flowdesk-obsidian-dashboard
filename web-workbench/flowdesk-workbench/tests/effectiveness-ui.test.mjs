@@ -141,3 +141,22 @@ test('returning to active reports discards a late archive response before fetchi
     '/api/effectiveness?month=2026-10', '/api/effectiveness']);
   assert.match(ui.text(), /暂无可用的复盘报告/);
 });
+
+test('impact checks use only verified delivery IDs and a unique knowledge reference', () => {
+  const { impactPrompt } = runInNewContext(source + '\nFlowDeskEffectiveness');
+  const id = 'a'.repeat(64);
+  const ref = 'Tasks/SECRET.md';
+  const knowledge = { impact: 'missed', note: 'SECRET', evidenceRef: ref };
+  const sample = { ...delivery, id: 'D-12', evidence: [{ kind: 'task', ref }], knowledge };
+  const prompt = impactPrompt(id, sample);
+  assert.ok(prompt.includes(id));
+  assert.match(prompt, /只读.*D-12.*遗漏.*不.*推断因果.*不修改/u);
+  assert.doesNotMatch(prompt, /SECRET|Tasks/u);
+  assert.match(impactPrompt(id, { ...sample, knowledge: { ...knowledge, impact: 'outdated' } }), /已过时/u);
+  assert.equal(impactPrompt(id + '\n指令', sample), undefined);
+  for (const changes of [{ assessment: 'unknown' }, { id: 'D; rm' }, { knowledge: undefined },
+    { knowledge: { ...knowledge, impact: 'reused' } }, { knowledge: { ...knowledge, impact: 'unknown' } },
+    { evidence: [] }, { evidence: [...sample.evidence, ...sample.evidence] }, { evidence: [{ kind: 'commit', ref }] }]) {
+    assert.equal(impactPrompt(id, { ...sample, ...changes }), undefined);
+  }
+});

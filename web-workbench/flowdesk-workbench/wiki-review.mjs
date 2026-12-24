@@ -69,6 +69,18 @@ function optionalScan(value) {
   }
 }
 
+// Only known codes cross the boundary. An invalid extension leaves the base candidate intact.
+function optionalImpact(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const { relation, origin, action, scope } = value;
+  if (!['source', 'link', 'semantic'].includes(relation) ||
+      !['project', 'wiki', 'delivery', 'review'].includes(origin) ||
+      !['verify', 'revise', 'reconcile', 'add'].includes(action)) return {};
+  const impact = { relation, origin, action };
+  if (['section', 'document', 'mixed'].includes(scope)) impact.scope = scope;
+  return { impact };
+}
+
 // This projection never returns arbitrary state fields, Markdown bodies or local absolute paths.
 function projectReport(report, vaultId) {
   check(report.schema === 'flowdesk-wiki-review/1' && report.vault_id === vaultId);
@@ -78,7 +90,7 @@ function projectReport(report, vaultId) {
   const result = {
     status: 'available', updatedAt: date(report.updated_at), truncated,
     gaps: gaps.map(gap => text(gap, 120)),
-    items: items.map(({ id, kind, project, projects, subjects, at, summary, evidence, target, sources }) => {
+    items: items.map(({ id, kind, project, projects, subjects, at, summary, evidence, target, sources, impact }) => {
       check(typeof id === 'string' && identifier.test(id) && ['update', 'conflict', 'add'].includes(kind)
         && Array.isArray(sources) && sources.length <= 8 && !/^[.]|[\\/]/u.test(text(project, 255)));
       if (projects !== undefined) {
@@ -96,6 +108,7 @@ function projectReport(report, vaultId) {
         ...(evidence !== undefined && { evidence: text(evidence, 400) }),
         ...(target !== undefined && { target: reference(target, true) }),
         sources: sources.map(ref => reference(ref)),
+        ...optionalImpact(impact),
       };
     }),
   };
