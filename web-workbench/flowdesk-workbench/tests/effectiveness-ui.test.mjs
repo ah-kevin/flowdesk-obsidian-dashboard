@@ -27,6 +27,17 @@ test('effectiveness counts distinct deliveries separately from issues and correc
   assert.equal(stats.metrics[5].denominator.length, 2);
 });
 
+test('knowledge groups count co-occurring corrections and rework once per verified delivery in scope', () => {
+  const revised = { ...delivery, knowledge: { impact: 'missed' }, issues: [issue, issue] };
+  const stats = summarize([delivery, revised, { ...revised, assessment: 'unknown' },
+    { ...revised, project: 'B' }, { ...delivery, knowledge: { impact: 'unknown' } },
+    { ...delivery, knowledge: { impact: 'reused' } }], 'A');
+  assert.deepEqual(Array.from(stats.knowledge, g => [g.label, g.items.length, g.corrections, g.reworks]),
+    [['复用已有知识', 1, 0, 0], ['遗漏适用知识', 1, 1, 1]]);
+  assert.equal(stats.knowledge[1].items[0], revised);
+  assert.equal(summarize([delivery], '').knowledge.length, 0);
+});
+
 test('zero verified corrections and missing denominators have distinct displays', () => {
   assert.ok(summarize([], '').metrics.every(metric => metric.value === '—'));
   assert.deepEqual(Array.from(summarize([delivery], '').metrics, m => m.value), ['0%', 0, '0%', '—', '100%', '—']);

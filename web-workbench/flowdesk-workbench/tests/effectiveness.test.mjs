@@ -97,6 +97,35 @@ test('valid reports keep only their public fields and valid cross-vault reports 
   assert.doesNotMatch(JSON.stringify(detail.body), /vaultKey|internal|extra/u);
 });
 
+test('knowledge claims require a single matching non-commit source and verified delivery', async t => {
+  const { vault, makeReports, read, save } = await fixture(t);
+  await makeReports();
+  const report = fixtureReport(vault);
+  const d = report.deliveries[0];
+  const detail = () => read('id=' + report.id);
+  const observation = { impact: 'reused', note: '采用已核方案', evidenceRef: d.evidence[0].ref };
+  d.knowledge = { ...observation, extra: 'private' };
+  await save(report);
+  assert.deepEqual((await detail()).body.deliveries[0].knowledge, observation);
+  for (const invalid of [null, { ...observation, impact: 'other' }, { ...observation, evidenceRef: '1234abcd' },
+    { ...observation, evidenceRef: 'Tasks/其他.md' }, { ...observation, note: '' }]) {
+    d.knowledge = invalid;
+    await save(report);
+    assert.equal((await detail()).status, 404);
+  }
+  d.knowledge = observation;
+  d.evidence.push({ kind: 'review', ref: observation.evidenceRef, label: '同名' });
+  await save(report);
+  assert.equal((await detail()).status, 404);
+  d.evidence.pop();
+  d.assessment = d.acceptance = 'unknown';
+  await save(report);
+  assert.equal((await detail()).status, 404);
+  d.knowledge = { impact: 'unknown', note: '有目录无正文' };
+  await save(report);
+  assert.deepEqual((await detail()).body.deliveries[0].knowledge, d.knowledge);
+});
+
 test('the index ranks by full generation time before taking up to 100 entries', async t => {
   const { vault, makeReports, read, save } = await fixture(t);
   await makeReports();

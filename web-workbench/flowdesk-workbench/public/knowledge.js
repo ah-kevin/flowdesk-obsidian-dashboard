@@ -1,4 +1,4 @@
-import { reviewItems, renderReview } from './knowledge-review.mjs';
+import { governanceProjects, reviewItems, renderReview } from './knowledge-review.mjs';
 import { ic, logo, cover } from './knowledge-icons.mjs';
 import {
   buildLibrary,
@@ -296,6 +296,7 @@ function reviewList(items) {
 function projectSelector() {
   const names = new Set(library.indexed.map(p => p.name));
   if (state.page === 'review') {
+    for (const name of governanceProjects(review)) names.add(name);
     for (const item of review.items) for (const name of item.subjects ?? [item.project]) names.add(name);
   }
   return `<select id="project-select" aria-label="按项目筛选" class="jump"><option value="">全部项目</option>${[...names].map((name) => `<option ${state.project === name ? 'selected' : ''} value="${esc(name)}">${esc(name)}</option>`).join('')}</select>`;
@@ -507,6 +508,8 @@ function render(restore = 0) {
   main.innerHTML = `<div class="paper">${sourceBadge}${state.page === 'note' ? (n ? '<p class="empty">正在读取原文…</p>' : recover('未在知识目录中找到这份资料。')) : indexPage()}</div>`;
   const slot = main.querySelector('#wiki-review');
   if (slot) renderReview(slot, review, reviewItems(review, state.project, state.query), {
+    project: state.project,
+    query: state.query,
     canOpen: ref => library.records.has(split(ref).path),
     open: ref => navigate(split(ref)),
     notify,

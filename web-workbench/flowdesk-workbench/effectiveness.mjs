@@ -119,6 +119,20 @@ function readIssue(item) {
   };
 }
 
+function readKnowledge(item, verified, evidence) {
+  requireValid(object(item));
+  const { impact, evidenceRef } = item;
+  const note = text(item.note);
+  if (impact === 'unknown') {
+    requireValid(!Object.hasOwn(item, 'evidenceRef'));
+    return { impact, note };
+  }
+  const matches = evidence.filter(entry => entry.ref === evidenceRef);
+  requireValid(verified && oneOf(impact, 'reused', 'missed', 'outdated')
+    && matches.length === 1 && matches[0].kind !== 'commit');
+  return { impact, note, evidenceRef };
+}
+
 function readDelivery(item, window, projects) {
   requireValid(object(item));
   const { id, project, assessment, acceptance } = item;
@@ -139,7 +153,9 @@ function readDelivery(item, window, projects) {
     requireValid(evidence.length > 0);
     if (issue.correctionTurns || issue.foundBy === 'user') requireValid(feedbackEvidence && hasCountedTurn);
   }
-  return { id, date: deliveredOn, project, title: text(item.title), assessment, acceptance, summary: text(item.summary), evidence, issues };
+  const delivery = { id, date: deliveredOn, project, title: text(item.title), assessment, acceptance, summary: text(item.summary), evidence, issues };
+  if (Object.hasOwn(item, 'knowledge')) delivery.knowledge = readKnowledge(item.knowledge, verified, evidence);
+  return delivery;
 }
 
 function readSource(item) {

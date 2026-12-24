@@ -4320,6 +4320,10 @@ body .flowdesk-dashboard-settings .setting-item-control input:not([type="checkbo
 .fd-dochub .wikiReview .wikiGap { color: var(--dh-warn); }
 .fd-dochub .wikiReview summary { cursor: pointer; }
 .fd-dochub .wikiReview .wikiItem { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--kb-line); }
+.fd-dochub .wikiReview .wikiGovernance { margin: 12px 0 8px; padding: 10px 0; border-block: 1px solid var(--kb-line); }
+.fd-dochub .wikiReview .wikiGovernance details { margin-top: 6px; }
+.fd-dochub .wikiReview .wikiGovernance .wikiLine { padding-block: 3px; }
+.fd-dochub .wikiReview .wikiLine > * { min-width: 0; max-width: 100%; }
 .fd-dochub .wikiReview .wikiLine { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
 .fd-dochub .wikiReview .wikiKind { color: var(--kb-accent); font-size: 12px; }
 .fd-dochub .wikiReview .wikiKind.conflict { color: var(--dh-warn); }

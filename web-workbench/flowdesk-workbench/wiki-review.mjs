@@ -35,6 +35,40 @@ function reference(value, target = false) {
   return value;
 }
 
+function projectName(value) {
+  check(!/^[.]|[\\/]/u.test(text(value, 255)));
+  return value;
+}
+
+function governanceReport({ at, mode, projects, inventory, suggestions, truncated }) {
+  check(typeof at === 'string' && ['weekly', 'monthly'].includes(mode) && typeof truncated === 'boolean'
+    && Array.isArray(projects) && projects.length <= 500 && Array.isArray(suggestions) && suggestions.length <= 500);
+  const { total, historical, unassigned, shared } = inventory;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  check([total, historical, unassigned, shared].every(n => count(n) && n <= total));
+  return {
+    at: date(at.replace(/\+00:00$/u, 'Z')), mode, truncated,
+    inventory: { total, historical, unassigned, shared },
+    projects: projects.map(({ project, state, reason, documents, topics }) => {
+      check(['review', 'quiet', 'excluded', 'unknown'].includes(state) && count(documents) && count(topics));
+      return { project: projectName(project), state, reason: text(reason, 160), documents, topics };
+    }),
+    suggestions: suggestions.map(({ kind, target, projects, reason, action }) => {
+      check(['verify', 'ownership', 'reference', 'history'].includes(kind) && Array.isArray(projects));
+      return { kind, target: reference(target, true), projects: projects.map(projectName),
+        reason: text(reason, 240), action: text(action, 240) };
+    }),
+  };
+}
+
+function optionalScan(value) {
+  try {
+    return governanceReport(value);
+  } catch {
+    return null;
+  }
+}
+
 // This projection never returns arbitrary state fields, Markdown bodies or local absolute paths.
 function projectReport(report, vaultId) {
   check(report.schema === 'flowdesk-wiki-review/1' && report.vault_id === vaultId);
@@ -71,6 +105,12 @@ function projectReport(report, vaultId) {
     check([open, applied, dismissed].every(n => Number.isSafeInteger(n) && n >= 0)
       && (truncated ? open >= items.length : open === items.length));
     result.stats = { open, applied, dismissed };
+  }
+  // A malformed optional scan must not hide the other period or the candidates.
+  if (report.governance !== undefined) result.governance = optionalScan(report.governance);
+  if (report.previous_governance !== undefined) {
+    const previous = optionalScan(report.previous_governance);
+    result.previousGovernance = previous && previous.mode !== result.governance?.mode ? previous : null;
   }
   return result;
 }

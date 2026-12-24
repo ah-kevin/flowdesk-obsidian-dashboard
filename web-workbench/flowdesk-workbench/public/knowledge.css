@@ -2219,6 +2219,10 @@ summary:hover {
 .wikiReview .wikiGap { color: var(--gold); }
 .wikiReview summary { cursor: pointer; }
 .wikiReview .wikiItem { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--line); }
+.wikiReview .wikiGovernance { margin: 12px 0 8px; padding: 10px 0; border-block: 1px solid var(--line); }
+.wikiReview .wikiGovernance details { margin-top: 6px; }
+.wikiReview .wikiGovernance .wikiLine { padding-block: 3px; }
+.wikiReview .wikiLine > * { min-width: 0; max-width: 100%; }
 .wikiReview .wikiLine { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
 .wikiReview .wikiKind { color: var(--accent); font-size: 12px; }
 .wikiReview .wikiKind.conflict { color: var(--gold); }

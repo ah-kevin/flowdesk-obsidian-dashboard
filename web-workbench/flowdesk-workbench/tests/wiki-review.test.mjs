@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkedReviewPath, readWikiReview } from '../wiki-review.mjs';
-import { renderReview, reviewItems, reviewPrompt } from '../public/knowledge-review.mjs';
+import { governanceProjects, renderReview, reviewItems, reviewPrompt } from '../public/knowledge-review.mjs';
 
 const at = '2026-01-02T12:00:00.123456Z';
 const target = 'Notes/Docs/方案.md';
@@ -110,14 +110,9 @@ test('both readers group by project and kind, expose gaps and keep absent paths 
   assert.equal(reviewItems(data, 'Alpha').length, 2);
   assert.equal(reviewItems(data, 'Beta', '建议新增').length, 1);
   assert.equal(reviewItems(data, '', '新方案').length, 3);
-  const nodes = [];
-  const doc = { createElement(tag) {
-    const node = { tag, ownerDocument: doc, appendChild() {}, addEventListener(name, fn) { this[name] = fn; } };
-    nodes.push(node);
-    return node;
-  } };
+  const { parent, nodes } = fakeView();
   let opened;
-  renderReview(doc.createElement('main'), data, data.items, {
+  renderReview(parent, data, data.items, {
     canOpen: ref => ref === target, open: ref => { opened = ref; }, notify() {},
   });
   const output = nodes.map(n => n.textContent).join(' ');
@@ -138,4 +133,120 @@ test('a joint review appears once globally and only under each affected project'
   assert.equal(reviewItems(report, 'Reference').length, 0);
   await write({ items: [{ ...item, projects, subjects: ['Alpha', 'Foreign'] }] });
   assert.equal((await read()).status, 'unavailable');
+});
+
+function fakeView() {
+  const nodes = [];
+  const doc = { createElement(tag) {
+    const node = { tag, ownerDocument: doc, appendChild() {}, addEventListener(name, fn) { this[name] = fn; } };
+    nodes.push(node);
+    return node;
+  } };
+  return { parent: doc.createElement('main'), nodes };
+}
+
+const project = { project: 'Alpha', state: 'review', reason: '资料近期保存', documents: 2, topics: 1, body: 'SECRET' };
+const suggestion = { kind: 'reference', target, projects: ['Alpha', 'Beta'], reason: '依据缺失', action: '核实引用', body: 'SECRET' };
+const governance = {
+  at, mode: 'weekly', projects: [project, { ...project, project: 'C++ 工程', state: 'unknown' }],
+  inventory: { total: 5, historical: 1, unassigned: 1, shared: 2, body: 'SECRET' },
+  suggestions: [suggestion, { ...suggestion, projects: [], kind: 'ownership', reason: '待确认归属' }],
+  truncated: true, body: 'SECRET',
+};
+
+function view(data, actions = {}) {
+  const { parent, nodes } = fakeView();
+  renderReview(parent, data, reviewItems(data, actions.project, actions.query), {
+    canOpen: () => false, open() {}, notify() {}, ...actions,
+  });
+  return { nodes, output: nodes.map(n => n.textContent).join(' ') };
+}
+
+test('governance is an independent, bounded projection with a safe fallback for older reports', async t => {
+  const { write, read } = await fixture(t);
+  await write();
+  const original = await read();
+  assert.equal(original.governance, undefined);
+  assert.doesNotMatch(view(original).output, /治理概况/u);
+  for (const bad of [
+    null, { ...governance, at: '2026-02-30T00:00:00Z' }, { ...governance, mode: 'nightly' },
+    { ...governance, truncated: 'no' }, { ...governance, inventory: { ...governance.inventory, shared: -1 } },
+    { ...governance, projects: Array(501).fill(project) }, { ...governance, suggestions: Array(501).fill(suggestion) },
+    ...[{ state: 'constructor' }, { project: '../outside' }, { reason: 'X'.repeat(161) }, { documents: 1.5 }]
+      .map(change => ({ ...governance, projects: [{ ...project, ...change }] })),
+    ...[{ target: 'Notes/Projects/Test.md' }, { target: 'Notes/Docs/../other.md' }, { action: '/private/secret' },
+      { reason: 'X'.repeat(241) }, { kind: 'constructor' }, { projects: ['unsafe/path'] }]
+      .map(change => ({ ...governance, suggestions: [{ ...suggestion, ...change }] })),
+  ]) {
+    await write({ governance: bad });
+    const data = await read();
+    assert.deepEqual(data, { ...original, governance: null });
+    assert.match(view(data).output, /治理概况无法读取.*旧方案可能失效.*结构提示/u);
+  }
+});
+
+test('weekly and monthly advice has its own scope, source and filters, including projects without candidates', async t => {
+  const { write, read } = await fixture(t);
+  await write({ governance });
+  const data = await read();
+  assert.doesNotMatch(JSON.stringify(data), /SECRET/u);
+  assert.deepEqual([...governanceProjects(data)], ['Alpha', 'C++ 工程', 'Beta']);
+  assert.match(view(data).output, /全库治理概况.*每周.*资料 5.*部分项目.*需复审.*C\+\+ 工程.*依据缺失.*核实引用.*待确认归属.*计数只含候选和结构提示.*另行授权/u);
+  const beta = view(data, { project: 'Beta' }).output;
+  assert.match(beta, /依据缺失.*核实引用/u);
+  assert.doesNotMatch(beta, /资料近期保存|待确认归属|旧方案可能失效/u);
+  assert.doesNotMatch(view(data, { query: '待确认归属' }).output, /依据缺失/u);
+  assert.doesNotMatch(view(data, { matchesTarget: () => false }).output, /依据缺失/u);
+  await write({ governance: { ...governance, mode: 'monthly', at: at.replace('Z', '+00:00') } });
+  assert.match(view(await read(), { project: 'C++ 工程' }).output, /每月.*待查明/u);
+});
+
+test('only matching facts share a heading, keeping every original candidate and scope', async t => {
+  const { write, read } = await fixture(t);
+  const items = [item, { ...item, id: 'b'.repeat(64), projects: ['Notes/Projects/Alpha.md'] },
+    { ...item, id: 'c'.repeat(64), evidence: '另一条依据' },
+    { ...item, id: 'd'.repeat(64), sources: ['Notes/Docs/不同原文.md'] },
+    { ...item, id: 'e'.repeat(64), kind: 'conflict' },
+    { ...item, id: 'f'.repeat(64), summary: '其他结论' }];
+  await write({ items, stats: undefined });
+  const { nodes, output } = view(await read());
+  assert.equal(nodes.filter(n => n.tag === 'article').length, 5);
+  assert.equal(nodes.filter(n => n.textContent === '复制核对指令').length, items.length);
+  assert.match(output, /2 条相同提示.*另一条依据.*不同原文.*待确认.*其他结论/u);
+  for (const row of items) {
+    assert.ok(output.includes(row.id));
+    assert.ok(nodes.some(n => n.textContent === '复审范围 · ' + row.projects.join('、')));
+  }
+});
+
+test('the other period is independently projected, folded, filtered and recoverable', async t => {
+  const { write, read } = await fixture(t);
+  const monthly = {
+    ...governance, at: '2026-01-01T12:00:00Z', mode: 'monthly',
+    projects: [{ ...project, project: 'Delta' }],
+    suggestions: [{ ...suggestion, projects: ['Delta'], reason: '月度抽查' }],
+  };
+  await write({ governance, previous_governance: monthly });
+  const pair = await read();
+  assert.doesNotMatch(JSON.stringify(pair), /SECRET/u);
+  assert.equal(pair.previousGovernance.mode, 'monthly');
+  assert.ok(governanceProjects(pair).has('Delta'));
+  const { output, nodes } = view(pair, { project: 'Delta' });
+  assert.match(output, /每周复审.*近 7 天.*每月复审.*近 30 天.*截至.*月度抽查/u);
+  assert.doesNotMatch(output, /依据缺失/u);
+  assert.doesNotMatch(view(pair, { project: 'Alpha' }).output, /月度抽查/u);
+  const folded = nodes.find(node => node.tag === 'details' && node.className === 'wikiGovernance');
+  assert.ok(folded && !folded.open);
+  for (const invalid of [governance, { ...monthly, mode: 'bad' }]) {
+    await write({ governance, previous_governance: invalid });
+    const partial = await read();
+    assert.equal(partial.previousGovernance, null);
+    assert.match(view(partial).output, /每周复审.*另一周期的治理概况无法读取.*旧方案可能失效/u);
+  }
+  await write({ governance: null, previous_governance: monthly });
+  const fallback = view(await read());
+  assert.match(fallback.output, /最近的治理概况无法读取.*每月复审.*月度抽查.*旧方案可能失效/u);
+  assert.ok(!fallback.nodes.some(node => node.tag === 'details' && node.className === 'wikiGovernance'));
+  await write({ governance: monthly, previous_governance: governance });
+  assert.match(view(await read()).output, /每月复审.*每周复审/u);
 });

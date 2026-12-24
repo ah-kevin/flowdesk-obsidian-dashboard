@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import { FileSystemAdapter, ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
 import { checkedReviewPath, readWikiReview, type ReviewItem, type WikiReview } from '../web-workbench/flowdesk-workbench/wiki-review.mjs';
-import { renderReview, reviewItems } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
+import { governanceProjects, renderReview, reviewItems } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
 import { headingRange } from './knowledge-reader';
 import { projectBacklinks } from './knowledge-links';
 import { projectCover } from './doc-hub-cover';
@@ -335,6 +335,9 @@ export class DocHubView extends ItemView {
     const wrap = parent.createDiv({ cls: 'fd-dochub-project-wrap' });
     const counts = new Map(projects.map(group => [group.name, group.docs.length]));
     if (this.tab === 'review') {
+      for (const name of governanceProjects(this.review)) {
+        if (!counts.has(name)) counts.set(name, 0);
+      }
       for (const item of this.candidates()) {
         for (const name of item.subjects ?? [item.project]) counts.set(name, (counts.get(name) ?? 0) + 1);
         total++;
@@ -591,17 +594,25 @@ export class DocHubView extends ItemView {
     tabs.scrollTop = top;
   }
 
-  private candidates(project?: string): ReviewItem[] {
-    const { kind, query, sharedOnly } = this.filter;
-    const items = reviewItems(this.review, project, query);
-    if (kind === 'all' && !sharedOnly) return items;
+  private reviewTargetFilter() {
+    const { kind, sharedOnly } = this.filter;
+    if (kind === 'all' && !sharedOnly) return undefined;
     const paths = new Set(this.docs.filter(doc => (kind === 'all' || doc.kind === kind)
       && (!sharedOnly || doc.projects.length > 1)).map(doc => doc.path));
-    return items.filter(item => item.target && paths.has(item.target));
+    return (path: string) => paths.has(path);
+  }
+
+  private candidates(project?: string): ReviewItem[] {
+    const items = reviewItems(this.review, project, this.filter.query);
+    const matches = this.reviewTargetFilter();
+    return matches ? items.filter(item => item.target && matches(item.target)) : items;
   }
 
   private showReview(items: ReviewItem[]): void {
     renderReview(this.els.list, this.review, items, {
+      project: this.filter.project,
+      query: this.filter.query,
+      matchesTarget: this.reviewTargetFilter(),
       canOpen: ref => this.app.vault.getAbstractFileByPath(ref.split('#')[0]) instanceof TFile,
       open: ref => void this.openReviewNote(ref),
       notify: message => new Notice(message),

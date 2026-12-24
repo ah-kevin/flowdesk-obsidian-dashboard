@@ -9,6 +9,7 @@ const FlowDeskEffectiveness = (() => {
   const discoverers = { user: '用户', orchestrator: '主控', worker: 'Worker', assistant: '助手', test: '测试', external: '外部', unknown: '未知' };
   const confidence = { verified: '已核实', suspected: '疑似', unknown: '证据不足' };
   const acceptance = { first_pass: '首验通过', revised: '修改后通过', unknown: '验收未知' };
+  const impacts = { reused: '复用已有知识', missed: '遗漏适用知识', outdated: '沿用过时知识' };
   const rework = { none: '无返工', minor: '微调', local: '局部返工', major: '重大返工' };
   const generated = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Shanghai' });
   const range = ({ from, to }) => from + ' 至 ' + to;
@@ -48,7 +49,15 @@ const FlowDeskEffectiveness = (() => {
       metric('主动发现', known.filter(row => ['orchestrator', 'worker', 'assistant', 'test'].includes(row.issue.foundBy)),
         known, '问题', '由主控、Worker、助手或测试先发现的问题占比，排除发现者未知的记录。'),
     ];
-    return { rows, verified, issues, metrics };
+    const knowledge = Object.entries(impacts).map(([impact, label]) => {
+      const items = verified.filter(d => d.knowledge?.impact === impact);
+      return {
+        label, items,
+        corrections: items.filter(d => d.issues.some(corrected)).length,
+        reworks: items.filter(d => d.issues.some(substantial)).length,
+      };
+    }).filter(group => group.items.length);
+    return { rows, verified, issues, metrics, knowledge };
   }
 
   const div = (className, ...children) => element('div', { className }, children);
@@ -158,6 +167,13 @@ const FlowDeskEffectiveness = (() => {
         .map(([term, text]) => [element('dt', {}, term), element('dd', {}, text)])));
   }
 
+  function knowledgeDetail(d) {
+    if (!d.knowledge) return null;
+    const { impact, note: explanation } = d.knowledge;
+    return div('ef-issue', element('strong', {}, impacts[impact] || '知识影响证据不足'),
+      element('p', {}, explanation));
+  }
+
   function record(d, issue) {
     const issues = issue ? [issue] : d.issues;
     const title = issue ? d.title + ' · ' + categories[issue.category] + ' · ' + issue.id : d.title;
@@ -171,8 +187,9 @@ const FlowDeskEffectiveness = (() => {
     const item = element('details', { className: 'ef-record' }, summary);
     item.addEventListener('toggle', () => {
       if (!item.open || item.childElementCount > 1) return;
-      item.append(div('ef-detail', element('p', {}, d.summary), button('纠正记录', () => correction(d), 'ef-link'), issues.map(i => issueDetail(d, i)),
-        element('strong', {}, '查证依据'), d.evidence.length ? d.evidence.map(evidenceItem) : note('未提供引用')));
+      item.append(div('ef-detail', element('p', {}, d.summary), button('纠正记录', () => correction(d), 'ef-link'), knowledgeDetail(d), issues.map(i => issueDetail(d, i)),
+        element('strong', {}, '查证依据'), d.evidence.length ? d.evidence.map(e =>
+          e.ref === d.knowledge?.evidenceRef ? div('ef-ref', element('strong', {}, '知识依据'), evidenceItem(e)) : evidenceItem(e)) : note('未提供引用')));
     });
     return item;
   }
@@ -195,6 +212,23 @@ const FlowDeskEffectiveness = (() => {
           prior && element('small', {}, '上期 ' + prior.metrics[index].value)], () => trace(metric), 'ef-metric');
       })),
       note(comparison || '当前列表页没有同一项目范围、等长且不重叠的较早报告。'));
+  }
+
+  function knowledgePanel({ verified, knowledge }) {
+    const missing = verified.filter(d => !d.knowledge).length;
+    const unknown = verified.filter(d => d.knowledge?.impact === 'unknown');
+    const measured = verified.length - missing - unknown.length;
+    return div('panel ef-panel',
+      div('ef-heading', element('h2', {}, '知识复用与返工'),
+        note('已查明知识影响 ' + measured + ' / ' + verified.length + ' 份已核实交付')),
+      knowledge.length ? div('ef-controls', knowledge.map(({ label, items, corrections, reworks }) =>
+        button([element('strong', {}, label + ' · ' + items.length + ' 份'),
+          element('small', {}, '人工纠偏 ' + corrections + ' 份 · 实质返工 ' + reworks + ' 份')],
+        () => dialog(label, items.map(d => record(d))), 'ef-metric'))) : note('暂无可核实的知识影响。'),
+      div('ef-controls', note('未记录 ' + missing + ' 份'),
+        unknown.length ? button('证据不足 ' + unknown.length + ' 份',
+          () => dialog('知识影响证据不足', unknown.map(d => record(d))), 'ef-link') : null,
+        note('未记录不代表未复用。纠偏和返工按同一交付统计，不能据此推断因果。')));
   }
 
   function recordsPanel(stats) {
@@ -387,6 +421,7 @@ const FlowDeskEffectiveness = (() => {
       note('生成于 ' + generated.format(new Date(report.generatedAt)) + '（北京时间）'),
       coverage()),
       metricsPanel(summary, prior, previous ? '上期对照 · ' + range(previous.window) + ' · 相同项目范围，来源覆盖可能不同。' : comparisonError),
+      knowledgePanel(summary),
       ...recordsPanel(summary));
     pagination();
     if (index.skipped) body.prepend(note('已跳过 ' + index.skipped + ' 份无法使用的报告。'));
