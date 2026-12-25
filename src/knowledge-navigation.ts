@@ -14,6 +14,7 @@ export interface KnowledgePage {
   filter: DocHubFilter;
   section: ProjectSection;
   scroll: number;
+  reviewBucket?: 'review' | 'reference' | 'unverified';
 }
 
 export function page(
@@ -43,7 +44,7 @@ export function readingEntries(docs: DocHubDoc[]): DocHubDoc[] {
     );
 }
 
-export function knowledgeSpace(docs: DocHubDoc[], warnings: ReadonlyMap<string, string[]>) {
+export function knowledgeSpace(docs: DocHubDoc[], warnings: ReadonlyMap<string, unknown>) {
   const current = docs.filter((doc) => !isHidden(doc)).sort((a, b) => b.mtime - a.mtime);
   const entries = readingEntries(current);
   const guides = entries.filter((doc) => doc.guide);
@@ -55,7 +56,7 @@ export function knowledgeSpace(docs: DocHubDoc[], warnings: ReadonlyMap<string, 
 export function matchingDocs(
   docs: DocHubDoc[],
   { tab, filter }: KnowledgePage,
-  warnings: ReadonlyMap<string, string[]>
+  warnings: ReadonlyMap<string, unknown>
 ) {
   const scope = docs.filter((doc) => {
     if (tab === 'history') return isHidden(doc);

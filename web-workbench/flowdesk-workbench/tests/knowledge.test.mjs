@@ -111,7 +111,14 @@ supersedes: ['[[Notes/Research/Archive/Previous]]']
       policy + '#Second heading',
       'Notes/Projects/Alpha.md',
     ],
-    warnings: ['已标记待核对', '引用了历史依据', '有 3 条知识引用无法解析'],
+    warnings: ['核对当前策略', '引用了历史依据', '目标文档中找不到对应章节或锚点'],
+    findings: [
+      { kind: 'review', reason: '核对当前策略' },
+      { kind: 'reference', reason: '引用了历史依据', target: archived + '#旧记录' },
+      { kind: 'unverified', reason: '短链接无法在知识目录中唯一定位', target: 'Missing.md' },
+      { kind: 'unverified', reason: '短链接无法在知识目录中唯一定位', target: 'Duplicate.md' },
+      { kind: 'reference', reason: '目标文档中找不到对应章节或锚点', target: policy + '#Missing' },
+    ],
     reviewReason: '核对当前策略',
     verifiedAt: '2026-12-28',
   });
@@ -382,4 +389,64 @@ test('empty libraries, renamed notes, repeated card basenames and unresolved sou
   assert.equal(await readKnowledgeNote(vault, main, catalog), null);
   catalog = await readKnowledgeIndex(vault);
   assert.equal(buildLibrary(catalog.documents).pending.length, 0);
+});
+
+test('the native and Web readers agree on review buckets and do not promote unavailable evidence', async t => {
+  const {vault, note} = await fixture(t);
+  const {createKnowledgeHealthReader} = await import('../knowledge.mjs');
+  const {buildLibrary} = await import('../public/knowledge-model.mjs');
+  const {reviewCounts} = await import('../public/knowledge-review.mjs');
+  const native = createKnowledgeHealthReader();
+  await note('Notes/Projects/Alpha.md', '[[Manual]]');
+  await note('Notes/Projects/Beta.md', '# Beta');
+  await note(policy, '## 标题\n\n<a id="ops-024"></a>权限要求。');
+  const manual = 'Notes/Docs/Manual.md';
+  await note(manual, '---\nreview_state: needs_review\n---\n[[Notes/Docs/Missing]]');
+  const broken = 'Notes/Docs/Broken.md';
+  await note(broken, '---\nprojects: [Alpha, Beta]\n---\n[[Notes/Plans/Policy#不存在]] [[Notes/Plans/Policy#不存在]]\n[新文](NotThere.md)');
+  const external = 'Notes/Docs/Local.md';
+  await note(external, '---\nproject: Alpha\n---\n[用户文件](/Users/PRIVATE_NAME/private/note.md)');
+  await note('Notes/Docs/Case.md', `---
+related: ['[[Notes/Sessions/Case]]', '[[Tasks/One]]', '[[Notes/Dashboards/Weekly]]']
+---
+[[Tasks/Two]] [案卷](../Sessions/Case.md) [任务](../../Tasks/Task.md)
+[[Claude-Sessions/abc]] [[Codex-Sessions/example]] [[Notes/Plans/Policy#ops-024]]`);
+  await note('Notes/Docs/Scope.md', "---\nsources: ['[[Tasks/Source]]']\n---\n");
+  await note('Notes/Docs/History.md', "---\nstatus: superseded\nreview_state: needs_review\n---\n[[Notes/Plans/Gone]]");
+  await note('Tasks/Source.md', 'PRIVATE_TASK_BODY');
+  const items = [{ id: 'A' }, { id: 'B' }];
+  async function verifyCounts(expected) {
+    const web = await readKnowledgeIndex(vault);
+    const desktop = await native(vault);
+    const library = buildLibrary(web.documents);
+    const fromWeb = library.pending.map(n => ({ path: n.path, findings: n.findings, projects: library.members(n) }));
+    assert.deepEqual(desktop.documents.filter(d => d.findings.length), fromWeb);
+    assert.deepEqual(reviewCounts(items, fromWeb), expected);
+    assert.doesNotMatch(JSON.stringify(fromWeb), /PRIVATE_NAME|PRIVATE_TASK_BODY|Tasks\/Source/);
+    return fromWeb;
+  }
+  const initial = await verifyCounts({review:3, reference:1, unverified:2, total:4});
+  assert.deepEqual(initial.find(d => d.path === manual).projects, ['Alpha']);
+  assert.equal(initial.find(d => d.path === broken).findings.length, 2);
+  assert.match(initial.find(d => d.path === external).findings[0].reason, /第 4 行/);
+  assert.deepEqual(reviewCounts([], initial.filter(d => d.projects.includes('Beta'))),
+    {review:0, reference:1, unverified:0, total:1});
+  // Only targets change. Both readers must clear the cached source warning.
+  await note(policy, '## 标题\n\n<a id="ops-024"></a>权限要求。\n\n## 不存在');
+  await note('Notes/Docs/NotThere.md', '已补入');
+  await verifyCounts({review:3, reference:0, unverified:2, total:3});
+  await rm(join(vault, policy));
+  await verifyCounts({review:3, reference:2, unverified:2, total:5});
+});
+
+test('unreadable directories, ambiguous headings and block pointers stay outside the actionable total', async t => {
+  const {vault, note} = await fixture(t);
+  await note('Notes/Docs/Bad.md', '---\nbroken: [');
+  await note(policy, '# 重名\n\n# 重名\n');
+  await note(main, '[[Notes/Docs/Bad]] [[Notes/Plans/Policy#重名]] [[Notes/Plans/Policy#^block]]');
+  const data = await readKnowledgeIndex(vault);
+  assert.equal(data.source.status, 'degraded');
+  const current = data.documents.find(n => n.path === main);
+  assert.deepEqual(current.warnings, []);
+  assert.deepEqual(current.findings.map(f => f.kind), ['unverified','unverified','unverified']);
 });

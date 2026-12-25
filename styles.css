@@ -4328,13 +4328,24 @@ body .flowdesk-dashboard-settings .setting-item-control input:not([type="checkbo
 .fd-dochub .wikiReview .wikiKind { color: var(--kb-accent); font-size: 12px; }
 .fd-dochub .wikiReview .wikiKind.conflict { color: var(--dh-warn); }
 .fd-dochub .wikiReview .wikiKind.add { color: var(--kb-green); }
-.fd-dochub .wikiReview button {
+.fd-dochub .wikiReview button:where(:not(.fd-knowledge-row *)) {
   max-width: 100%; min-width: 0; padding: 0; height: auto; background: none; border: 0;
   color: var(--kb-accent); cursor: pointer; white-space: normal; text-align: left;
   font: inherit; overflow-wrap: anywhere; box-shadow: none;
 }
-.fd-dochub .wikiReview button:hover { text-decoration: underline; }
-.fd-dochub .wikiReview button:focus-visible { outline: 2px solid var(--kb-accent); outline-offset: 2px; }
+.fd-dochub .wikiReview button:where(:not(.fd-knowledge-row *)):hover { text-decoration: underline; }
+.fd-dochub .wikiReview button:where(:not(.fd-knowledge-row *)):focus-visible { outline: 2px solid var(--kb-accent); outline-offset: 2px; }
+
+.fd-dochub .wikiReview summary:focus-visible { outline: 2px solid var(--kb-accent); outline-offset: 2px; }
+.fd-dochub .wikiReview .wikiFilters { display: flex; gap: 4px; flex-wrap: wrap; margin: 14px 0 8px; }
+.fd-dochub .wikiReview .wikiFilters button { border-radius: 6px; padding: 5px 10px; color: inherit; }
+.fd-dochub .wikiReview .wikiFilters button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--kb-accent) 12%, transparent); color: var(--kb-accent); font-weight: 600;
+}
+.fd-dochub .wikiReview .wikiDocument { border-top: 1px solid var(--kb-line); padding: 9px 0; }
+.fd-dochub .wikiReview .wikiFindings { margin-top: 3px; }
+.fd-dochub .wikiReview .wikiFindings .wikiLine { padding: 3px 0; }
+.fd-dochub .wikiReview .wikiFindings code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 .workspace-leaf-content .view-content.fd-relations,
 .fd-relations {

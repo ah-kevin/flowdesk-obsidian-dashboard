@@ -77,7 +77,7 @@ function buildLibrary(documents) {
       (a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.topic) - Number(a.topic) || b.mtime - a.mtime
     );
   const pending = current
-    .filter((n) => n.warnings.length)
+    .filter((n) => n.findings?.length || n.warnings.length)
     .sort((a, b) => Number(!!b.reviewReason) - Number(!!a.reviewReason) || b.mtime - a.mtime);
   const history = documents.filter((n) => n.historical);
   const refsOf = (note, includeHistory = false) => {
@@ -153,6 +153,15 @@ function sectionText(doc, heading, extract) {
   const start = heading ? headingFor(doc.headings, heading) : null;
   if (heading && !start) return null;
   const container = extract(doc.html);
+  if (start?.level === 0) {
+    if (!/^knowledge-anchor-\d+$/u.test(start.id)) return null;
+    const anchor = container.querySelector('#' + start.id);
+    if (!anchor) return null;
+    const row = anchor.closest('tr, li') || anchor.parentElement;
+    const block = row?.textContent?.trim() ? row : row?.nextElementSibling;
+    const text = (block?.innerText || block?.textContent || '').trim();
+    return text.length > 1200 ? text.slice(0, 1200) + '…' : text;
+  }
   const list = Array.from(container.children);
   const i = start ? list.findIndex((n) => n.id === start.id) : 0;
   if (i < 0) return null;

@@ -159,16 +159,16 @@ function renderReceipt(article, item, notify) {
   add(details, 'div', '复审范围 · ' + (item.projects ?? [item.project]).join('、'));
 }
 
-export function renderReview(parent, report, items, actions) {
-  const section = add(parent, 'div', '', 'wikiReview');
+function renderReport(section, report, actions) {
   if (report.status !== 'available') {
     const messages = {
       loading: '正在读取本机核对报告…',
-      remote: '核对报告仅可在本机查看，当前仅显示结构提示。',
-      missing: '暂无本机核对报告，当前仅显示结构提示。',
-      unavailable: '本机核对报告暂不可用，请检查来源后刷新。当前仅显示结构提示。',
+      remote: '核对报告仅可在本机查看。',
+      missing: '暂无本机核对报告。',
+      unavailable: '本机核对报告暂不可用，请检查来源后刷新。',
     };
-    add(section, 'div', messages[report.status] ?? messages.unavailable, 'wikiMeta');
+    const fallback = actions.documents || report.status === 'loading' ? '' : '当前仅显示结构提示。';
+    add(section, 'div', (messages[report.status] ?? messages.unavailable) + fallback, 'wikiMeta');
     return;
   }
   const { stats, updatedAt, gaps, truncated } = report;
@@ -186,7 +186,10 @@ export function renderReview(parent, report, items, actions) {
   if (governance) renderGovernance(section, governance, actions);
   if (previousGovernance) renderGovernance(section, previousGovernance, actions, Boolean(governance));
   if (previousGovernance === null) add(section, 'div', '另一周期的治理概况无法读取，请核对本机报告后刷新。', 'wikiGap');
-  const scope = governance || previousGovernance ? '待核对计数只含候选和结构提示。' : '';
+}
+
+function renderCandidates(section, report, items, actions) {
+  const scope = !actions.documents && (report.governance || report.previousGovernance) ? '待核对计数只含候选和结构提示。' : '';
   add(section, 'div', scope + '候选仅供核对，正式修改原文须另行授权。', 'wikiMeta');
   const groups = new Map();
   for (const item of items) {
@@ -217,5 +220,114 @@ export function renderReview(parent, report, items, actions) {
       for (const record of records) renderReceipt(article, record, actions.notify);
     }
   }
-  add(section, 'h3', '结构提示');
+}
+
+const buckets = { review: '知识复审', reference: '文档引用', unverified: '暂无法核实' };
+
+export function reviewBucket(findings) {
+  return Object.keys(buckets).find(kind => findings.some(finding => finding.kind === kind));
+}
+
+export function reviewCounts(items, documents) {
+  const counts = { review: items.length, reference: 0, unverified: 0, total: 0 };
+  for (const doc of documents) {
+    const bucket = reviewBucket(doc.findings);
+    if (bucket) counts[bucket]++;
+  }
+  counts.total = counts.review + counts.reference;
+  return counts;
+}
+
+function safeText(value) {
+  return !/(?:^|[\s:=：（(「【\[“"'‘])[/~]|file:\/|\\|(?:^|\/)\.\.(?:\/|$)|[\p{Cc}\u202a-\u202e\u2066-\u2069]/iu.test(value);
+}
+
+function renderDocument(section, doc, kind, actions) {
+  const article = add(section, 'article', '', 'wikiDocument');
+  article.setAttribute('data-note', doc.path);
+  if (actions.renderDocument) {
+    actions.renderDocument(article, doc);
+  } else {
+    const row = add(article, 'div', '', 'wikiLine');
+    const title = doc.title && safeText(doc.title) ? doc.title : '来源文档';
+    if (actions.openDocument && safeText(doc.path)) {
+      const open = add(row, 'button', title);
+      open.type = 'button';
+      open.addEventListener('click', () => actions.openDocument(doc.path));
+    } else add(row, 'strong', title);
+    add(row, 'span', doc.projects.filter(safeText).join('、') || '未关联项目', 'wikiMeta');
+  }
+  const details = add(article, 'details', '', 'wikiFindings');
+  const first = doc.findings.find(finding => finding.kind === kind);
+  const reason = safeText(first.reason) ? first.reason : buckets[first.kind];
+  add(details, 'summary', reason + ' · 查看详情（' + doc.findings.length + '）');
+  if (safeText(doc.path)) add(details, 'div', '来源 · ' + doc.path, 'wikiMeta');
+  for (const finding of doc.findings) {
+    const line = add(details, 'div', '', 'wikiLine');
+    add(line, 'span', buckets[finding.kind], 'wikiMeta');
+    add(line, 'span', safeText(finding.reason) ? finding.reason : '请打开来源文档核对');
+    if (finding.target && safeText(finding.target) && !/^[a-z][a-z0-9+.-]*:/iu.test(finding.target.trim())) add(line, 'code', finding.target);
+  }
+}
+
+function renderGroups(section, report, items, actions, counts) {
+  const filters = add(section, 'div', '', 'wikiFilters');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', '按核对类型筛选');
+  const keys = Object.keys(buckets);
+  const groups = keys.map(kind => {
+    const button = add(filters, 'button', buckets[kind] + ' ' + counts[kind]);
+    button.type = 'button';
+    return { kind, button, panel: add(section, 'div', '', 'wikiGroup') };
+  });
+  for (const { kind, panel } of groups) {
+    if (!counts[kind]) add(panel, 'div', '当前筛选下没有匹配的条目。', 'wikiMeta');
+    if (kind === 'review' && report.status === 'available' && items.length) {
+      renderCandidates(panel, report, items, actions);
+    }
+  }
+  for (const doc of actions.documents) {
+    const kind = reviewBucket(doc.findings);
+    const group = groups.find(group => group.kind === kind);
+    if (group) renderDocument(group.panel, doc, kind, actions);
+  }
+  function select(kind, notify = true) {
+    for (const group of groups) {
+      group.button.setAttribute('aria-pressed', String(group.kind === kind));
+      group.panel.hidden = group.kind !== kind;
+    }
+    if (notify) actions.selectBucket?.(kind);
+  }
+  groups.forEach(({ kind, button }, index) => {
+    button.addEventListener('click', () => select(kind));
+    button.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: groups.length - 1 }[event.key];
+      if (typeof next !== 'number') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = groups[(next + groups.length) % groups.length];
+      select(target.kind);
+      target.button.focus();
+    });
+  });
+  const selected = keys.includes(actions.activeBucket) && counts[actions.activeBucket]
+    ? actions.activeBucket : keys.find(kind => counts[kind]) ?? 'review';
+  select(selected, false);
+}
+
+export function renderReview(parent, report, items, actions) {
+  const section = add(parent, 'div', '', 'wikiReview');
+  const counts = actions.documents && reviewCounts(items, actions.documents);
+  if (counts) {
+    add(section, 'div', '当前筛选待核对 ' + counts.total + ' 项 · 知识复审与文档引用合计');
+    add(section, 'div', '候选按编号、文档按篇计。多类提示优先归入知识复审。暂无法核实的文档单列，不计入总数。普通 Task 和 Case 链接不作知识断链判断。', 'wikiMeta');
+  }
+  renderReport(section, report, actions);
+  if (counts) {
+    renderGroups(section, report, items, actions, counts);
+  } else if (report.status === 'available') {
+    renderCandidates(section, report, items, actions);
+    add(section, 'h3', '结构提示');
+  }
 }

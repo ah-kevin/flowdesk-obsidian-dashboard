@@ -38,13 +38,16 @@ function stateTag(n) {
   if (n.historical) return tag(n.status === 'superseded' ? '已被替代' : '历史');
   if (n.status === 'draft') return tag('草稿', 'amber');
   if (n.warnings.length) return tag('待核对', 'amber');
+  if (n.findings?.length) return tag('暂无法核实');
   return '';
 }
 function noteWarning(n) {
   if (n.historical)
     return `<div class="banner amber smallBanner">${ic('history')}<span>仅供历史追溯。使用前请核对替代资料。</span></div>`;
   const notices = [...n.warnings];
-  if (n.reviewReason && notices.length) notices.unshift(n.reviewReason);
+  const unknown = n.findings?.filter(item => item.kind === 'unverified').length;
+  if (unknown) notices.push('有 ' + unknown + ' 处引用暂无法核实，详见待核对列表。');
+  if (n.reviewReason && notices.length && !notices.includes(n.reviewReason)) notices.unshift(n.reviewReason);
   if (n.status === 'draft') notices.unshift('草稿内容可能包含待评审建议，请核对实施状态。');
   return notices.length
     ? `<div class="banner amber smallBanner">${ic('flag')}<div>${notices.map((t) => `<div>${esc(t)}</div>`).join('')}</div></div>`

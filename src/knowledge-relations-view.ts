@@ -11,7 +11,7 @@ import {
   type KnowledgeNode,
   type Reference,
 } from './knowledge-links';
-import { excerpt, headingRange, mountExcerpt } from './knowledge-reader';
+import { excerpt, headingRange, mountExcerpt, readingLocation } from './knowledge-reader';
 
 export const RELATIONS_VIEW = 'flowdesk-knowledge-relations';
 const kindLabels = { project: '项目', doc: '文档', plan: '方案', research: '调研' };
@@ -227,17 +227,19 @@ export class KnowledgeRelationsView extends ItemView {
       new Notice('资料已移出范围，请重新选择。');
       return;
     }
-    const range = anchor && headingRange(metadataCache.getFileCache(file)?.headings ?? [], anchor);
-    if (anchor && !range) new Notice('未找到唯一匹配的标题，将打开整篇原文。');
     try {
+      const location = anchor && await readingLocation(
+        metadataCache.getFileCache(file)?.headings ?? [], anchor, () => vault.cachedRead(file)
+      );
+      if (anchor && !location) new Notice('未找到唯一匹配的标题或锚点，将打开整篇原文。');
       const existing = workspace
         .getLeavesOfType('markdown')
         .find((leaf) => leaf.getRoot() === workspace.rootSplit && leaf.getViewState().state?.file === path);
       const leaf = existing ?? workspace.getLeaf('tab');
       if (existing) await workspace.revealLeaf(existing);
       else await leaf.openFile(file);
-      if (range && leaf.getViewState().state?.file === path) {
-        leaf.setEphemeralState({ line: range.start.position.start.line, subpath: '#' + anchor });
+      if (location && leaf.getViewState().state?.file === path) {
+        leaf.setEphemeralState(location);
       }
     } catch {
       new Notice('未能打开或定位原文，请核对文件位置。');
@@ -334,7 +336,7 @@ export class KnowledgeRelationsView extends ItemView {
     const position = range
       ? '第 ' + (range.start.position.start.line + 1) + ' 行'
       : anchor
-        ? '标题待核对'
+        ? '打开时定位'
         : '';
     text.createEl('small', {
       text: [node.historical ? '历史' : '', anchor ? node.label : kindLabels[node.kind], position]
@@ -419,7 +421,7 @@ export class KnowledgeRelationsView extends ItemView {
     list(node.guide ? '相关主题' : '相关导读与资料', links.related);
     const warnings = knowledgeWarnings(this.app, file);
     if (warnings.length) {
-      const box = section(root, '需要核对').createDiv({ cls: 'fd-rel-warning' });
+      const box = section(root, 'Obsidian 链接提示').createDiv({ cls: 'fd-rel-warning' });
       for (const text of warnings) box.createDiv({ text });
     }
     if (links.sources.length) {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkedReviewPath, readWikiReview } from '../wiki-review.mjs';
-import { governanceProjects, renderReview, reviewItems, reviewPrompt } from '../public/knowledge-review.mjs';
+import { governanceProjects, renderReview, reviewBucket, reviewCounts, reviewItems, reviewPrompt } from '../public/knowledge-review.mjs';
 
 const at = '2026-01-02T12:00:00.123456Z';
 const target = 'Notes/Docs/方案.md';
@@ -138,7 +138,12 @@ test('a joint review appears once globally and only under each affected project'
 function fakeView() {
   const nodes = [];
   const doc = { createElement(tag) {
-    const node = { tag, ownerDocument: doc, appendChild() {}, addEventListener(name, fn) { this[name] = fn; } };
+    const node = {
+      tag, ownerDocument: doc, appendChild() {},
+      addEventListener(name, fn) { this[name] = fn; },
+      setAttribute(name, value) { this[name] = value; },
+      focus() { doc.activeElement = this; },
+    };
     nodes.push(node);
     return node;
   } };
@@ -291,4 +296,67 @@ test('impact differences stay visible with independent receipts and read-only pr
   const prompt = reviewPrompt(items[0]);
   assert.match(prompt, /只读.*来源变化不证明结论过时.*不改文件或状态/u);
   assert.doesNotMatch(prompt, /Alpha|试点|运行约束|旧方案/u);
+});
+
+const manual = { kind: 'review', reason: '已标记复审' };
+const broken = { kind: 'reference', reason: '找不到章节', target: 'Notes/Docs/目标.md#旧章节' };
+const uncertain = { kind: 'unverified', reason: '暂未扫描该目录', target: '/private/SECRET' };
+const documents = [
+  { path: target, title: '方案', projects: ['Alpha'], findings: [broken, manual, uncertain] },
+  { path: 'Notes/Docs/检查.md', title: '检查', projects: [], findings: [uncertain, broken, broken] },
+  { path: 'Notes/Docs/范围.md', title: '范围', projects: [], findings: [uncertain] },
+];
+
+test('review priority is independent of order and counts one per file plus each candidate ID', () => {
+  assert.equal(reviewBucket([]), undefined);
+  assert.deepEqual(documents.map(doc => reviewBucket(doc.findings)), ['review', 'reference', 'unverified']);
+  assert.equal(reviewBucket([manual, broken]), 'review');
+  assert.deepEqual(reviewCounts([item, { ...item, id: 'b'.repeat(64) }], documents),
+    { review: 3, reference: 1, unverified: 1, total: 4 });
+  assert.deepEqual(reviewCounts([], [documents[2]]), { review: 0, reference: 0, unverified: 1, total: 0 });
+});
+
+test('group filters preserve original candidates, governance, source-only actions and keyboard selection', async t => {
+  const { write, read } = await fixture(t);
+  await write({ governance });
+  const opened = [];
+  const { nodes, output } = view(await read(), { documents, openDocument: path => opened.push(path) });
+  assert.match(output, /当前筛选待核对 3 项.*每周复审.*知识复审 2.*文档引用 1.*暂无法核实 1.*复制核对指令/u);
+  assert.doesNotMatch(output, /结构提示|SECRET/u);
+  assert.equal(nodes.filter(n => n.textContent === uncertain.reason).length, 3);
+  assert.equal(nodes.filter(n => n.textContent === broken.target && n.tag === 'code').length, 3);
+  assert.equal(nodes.filter(n => n.className === 'wikiFindings' && !n.open).length, 3);
+  const buttons = nodes.filter(n => n['aria-pressed']);
+  const groups = nodes.filter(n => n.className === 'wikiGroup');
+  assert.deepEqual(groups.map(group => group.hidden), [false, true, true]);
+  buttons[1].click();
+  assert.deepEqual(groups.map(group => group.hidden), [true, false, true]);
+  buttons[1].keydown({ key: 'ArrowRight', preventDefault() {}, stopPropagation() {} });
+  assert.equal(buttons[1].ownerDocument.activeElement, buttons[2]);
+  assert.deepEqual(buttons.map(button => button['aria-pressed']), ['false', 'false', 'true']);
+  assert.deepEqual(groups.map(group => group.hidden), [true, true, false]);
+  nodes.find(n => n.textContent === '范围').click();
+  assert.deepEqual(opened, [documents[2].path]);
+});
+
+test('document details survive missing reports and custom host rows without making targets actionable', () => {
+  for (const status of ['loading', 'remote', 'missing', 'unavailable']) {
+    const rendered = [];
+    const { nodes, output } = view({ status, items: [] }, {
+      documents: [documents[2]],
+      renderDocument(parent, doc) { rendered.push([parent.className, doc]); },
+    });
+    assert.deepEqual(rendered, [['wikiDocument', documents[2]]]);
+    assert.match(output, /当前筛选待核对 0 项.*暂无法核实 1.*暂未扫描该目录/u);
+    assert.doesNotMatch(output, /结构提示|SECRET/u);
+    assert.deepEqual(nodes.filter(n => n.className === 'wikiGroup').map(n => n.hidden), [true, true, false]);
+    assert.equal(nodes.filter(n => n.tag === 'button').length, 3);
+  }
+  const findings = ['C:\\SECRET', 'file:///SECRET', '../SECRET', 'javascript:SECRET', 'https://SECRET']
+    .map(value => ({ ...broken, target: value }));
+  findings.push({ ...broken, reason: '无权打开：/private/SECRET', target: '<b>普通文字</b>' });
+  const { nodes, output } = view({ status: 'missing', items: [] }, { documents: [{ ...documents[1], findings }] });
+  assert.doesNotMatch(output, /SECRET/u);
+  assert.ok(nodes.some(n => n.tag === 'code' && n.textContent === '<b>普通文字</b>'));
+  assert.match(view({ status: 'missing', items: [] }, { documents: [] }).output, /没有匹配的条目/u);
 });

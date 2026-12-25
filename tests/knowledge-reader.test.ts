@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HeadingCache } from 'obsidian';
-import { excerpt, mountExcerpt } from '../src/knowledge-reader';
+import { excerpt, mountExcerpt, readingLocation } from '../src/knowledge-reader';
 import { TestElement } from './support/dom';
 
 test('Excerpt stays in the chosen section including subsections and never guesses missing or ambiguous titles', () => {
@@ -43,4 +43,31 @@ test('Disclosure is lazy, retryable and keeps unsafe HTML and transclusion synta
   assert.equal(trigger.attrs['aria-expanded'], 'true');
   assert.equal(pane.textContent, body);
   assert.equal(pane.children.length, 0);
+});
+
+test('Native titles stay lazy and HTML anchors resolve only in the opened note with exact source lines', async () => {
+  const title = { heading: '入口', position: { start: { line: 7 } } } as HeadingCache;
+  const noRead = async (): Promise<string> => { throw Error('unexpected read'); };
+  assert.deepEqual(await readingLocation([title], '入口', noRead), { line: 7, subpath: '#入口' });
+  assert.equal(await readingLocation([title, title], '入口', noRead), undefined);
+  const body = [
+    '---', 'x: <a id="secret"></a>', '---',
+    '<a id="handoff"></a><a id="task"></a>', '', '## 接手', '说明', '',
+    '| 名称 | 说明 |', '| --- | --- |', '| 规则 | <a id="table"></a>甲 |', '| 其他 | 乙 |', '',
+    '- <a id="list"></a>丙', '- 丁', '', '## 下节', '后文',
+  ].join('\r\n');
+  const load = async () => body;
+  assert.deepEqual(await readingLocation([], 'handoff', load), { line: 5 });
+  assert.deepEqual(await readingLocation([], 'table', load), { line: 10 });
+  assert.deepEqual(await readingLocation([], 'list', load), { line: 13 });
+  assert.equal(await readingLocation([], 'secret', load), undefined);
+  assert.equal(excerpt(body, [], 'task').includes('后文'), false);
+  assert.match(excerpt(body, [], 'task'), /^说明/u);
+  assert.match(excerpt(body, [], 'table'), /甲/u);
+  assert.doesNotMatch(excerpt(body, [], 'table'), /乙/u);
+  assert.match(excerpt(body, [], 'list'), /丙/u);
+  assert.doesNotMatch(excerpt(body, [], 'list'), /丁/u);
+  const ambiguous = body + '\n\n<a name="list"></a>';
+  assert.equal(await readingLocation([], 'list', async () => ambiguous), undefined);
+  assert.match(excerpt(ambiguous, [], 'list'), /唯一/u);
 });

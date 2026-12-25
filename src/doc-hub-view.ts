@@ -1,13 +1,14 @@
 import { isDeepStrictEqual } from 'util';
 import { FileSystemAdapter, ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
 import { checkedReviewPath, readWikiReview, type ReviewItem, type WikiReview } from '../web-workbench/flowdesk-workbench/wiki-review.mjs';
-import { governanceProjects, renderReview, reviewItems } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
-import { headingRange } from './knowledge-reader';
+import { governanceProjects, renderReview, reviewCounts, reviewItems, type ReviewFinding } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
+import { createKnowledgeHealthReader } from '../web-workbench/flowdesk-workbench/knowledge.mjs';
+import { readingLocation } from './knowledge-reader';
 import { projectBacklinks } from './knowledge-links';
 import { projectCover } from './doc-hub-cover';
 import { knowledgeSpace, matchingDocs, page, readingEntries, readingGroups, type KnowledgePage, type ProjectSection } from './knowledge-navigation';
-import { knowledgeHome, reviewCandidates } from './knowledge-home';
-import { fileMetadata, isHistorical, knowledgeWarnings } from './knowledge-health';
+import { knowledgeHome } from './knowledge-home';
+import { fileMetadata, isHistorical } from './knowledge-health';
 import { AtlasIndex, confirmAndTrashCollection, showReferences } from './atlas-index';
 import type { AtlasPreview } from './atlas-preview';
 import { buildAtlasPrompt, pageMatches } from './atlas-data';
@@ -68,7 +69,9 @@ export class DocHubView extends ItemView {
   private projectColors = new Map<string, number>();
   private projectMenuOpen = false;
   private review: WikiReview = { status: 'missing', items: [] };
-  private warnings = new Map<string, string[]>();
+  private warnings = new Map<string, ReviewFinding[]>();
+  private readHealth = createKnowledgeHealthReader();
+  private healthNotice = '';
   private loading = true;
   private lastRefreshDay = '';
   private projectSummaries = new Map<string, string>();
@@ -132,6 +135,9 @@ export class DocHubView extends ItemView {
         if (!this.loading) this.renderBody();
       });
     }
+    const health = adapter instanceof FileSystemAdapter
+      ? this.readHealth(adapter.getBasePath()).catch(() => null)
+      : null;
     const files: TFile[] = [];
     const collect = (dir: TFolder) => {
       for (const child of dir.children) {
@@ -161,10 +167,20 @@ export class DocHubView extends ItemView {
     const atlasPinned = new Set(this.prefs.atlasPinned ?? []);
     for (const doc of docs) if (doc.atlas) doc.pinned = atlasPinned.has(doc.atlas.collection);
     if (this.closed || generation !== this.generation) return;
-    const warnings = reviewCandidates(docs, doc => {
-      const file = this.app.vault.getAbstractFileByPath(doc.path);
-      return file instanceof TFile ? knowledgeWarnings(this.app, file) : [];
-    });
+    const catalog = await health;
+    if (this.closed || generation !== this.generation) return;
+    const warnings = new Map<string, ReviewFinding[]>();
+    const knowledge = new Map(catalog?.documents.map(doc => [doc.path.normalize('NFC'), doc]));
+    const healthNotice = catalog?.source.status === 'ok' ? '' :
+      catalog?.source.detail ?? '知识目录暂不可用，当前引用统计不完整。';
+    for (const doc of docs) {
+      if (doc.atlas) continue;
+      const entry = knowledge.get(doc.path.normalize('NFC'));
+      if (!entry) continue;
+      // Use the same declared owner/backlink decision when filtering a review.
+      doc.projects = entry.projects;
+      if (entry.findings.length) warnings.set(doc.path, entry.findings);
+    }
     const projectSummaries = new Map<string, string>();
     for (const name of new Set(docs.flatMap(doc => doc.projects))) {
       const card = this.projectFile(name);
@@ -176,11 +192,12 @@ export class DocHubView extends ItemView {
     // Returning from a side pane can trigger a rescan. Keep the live list, focus
     // and scroll position intact when the data used to render it has not changed.
     const day = new Date().toDateString();
-    if (!this.loading && this.unresolved === unresolved && this.lastRefreshDay === day
+    if (!this.loading && this.unresolved === unresolved && this.healthNotice === healthNotice && this.lastRefreshDay === day
       && isDeepStrictEqual(this.docs, docs) && isDeepStrictEqual(this.warnings, warnings)
       && isDeepStrictEqual(this.projectSummaries, projectSummaries)) return;
 
     this.lastRefreshDay = day;
+    this.healthNotice = healthNotice;
     this.warnings = warnings;
     this.projectSummaries = projectSummaries;
     this.unresolved = unresolved;
@@ -333,7 +350,8 @@ export class DocHubView extends ItemView {
   /** 项目筛选菜单：沿用视觉风格菜单的外观与键盘交互；筛选行每次重绘，所以展开状态单独记在 projectMenuOpen 里。 */
   private renderProjectMenu(parent: HTMLElement, projects: ProjectGroup[], total: number): void {
     const wrap = parent.createDiv({ cls: 'fd-dochub-project-wrap' });
-    const counts = new Map(projects.map(group => [group.name, group.docs.length]));
+    const counts = new Map(projects.map(group => [group.name,
+      this.tab === 'review' ? reviewCounts([], this.reviewDocuments(group.docs)).total : group.docs.length]));
     if (this.tab === 'review') {
       for (const name of governanceProjects(this.review)) {
         if (!counts.has(name)) counts.set(name, 0);
@@ -365,6 +383,7 @@ export class DocHubView extends ItemView {
       const option = (event.target as HTMLElement).closest<HTMLElement>('[data-project]');
       if (!option) return;
       this.filter.project = option.dataset.project || undefined;
+      this.location.reviewBucket = undefined;
       this.projectMenuOpen = false;
       this.renderBody();
       this.els.filters.querySelector<HTMLElement>('.fd-dochub-project-trigger')?.focus();
@@ -561,8 +580,10 @@ export class DocHubView extends ItemView {
     const nav = (tab: DocHubTab, icon: string, label = TITLES[tab]) => {
       const link = this.button(tabs, 'nav-item', label, () => this.navigate(page(tab)), icon);
       if (this.tab === tab) link.setAttr('aria-current', 'page');
-      const count = space.pending.length + this.review.items.length;
-      if (tab === 'review' && count) link.createSpan({ cls: 'fd-knowledge-total', text: String(count) });
+      if (tab === 'review' && !this.loading) {
+        const count = reviewCounts(this.review.items, this.reviewDocuments(space.pending)).total;
+        link.createSpan({ cls: 'fd-knowledge-total', text: String(count) });
+      }
       return link;
     };
     nav('home', 'house');
@@ -608,11 +629,23 @@ export class DocHubView extends ItemView {
     return matches ? items.filter(item => item.target && matches(item.target)) : items;
   }
 
-  private showReview(items: ReviewItem[]): void {
+  private reviewDocuments(docs: DocHubDoc[]) {
+    return docs.map(doc => ({ path: doc.path, title: doc.title, projects: doc.projects, findings: this.warnings.get(doc.path) ?? [] }));
+  }
+
+  private showReview(items: ReviewItem[], docs: DocHubDoc[]): void {
+    const sources = new Map(docs.map(doc => [doc.path, doc]));
     renderReview(this.els.list, this.review, items, {
       project: this.filter.project,
       query: this.filter.query,
       matchesTarget: this.reviewTargetFilter(),
+      documents: this.reviewDocuments(docs),
+      activeBucket: this.location.reviewBucket,
+      selectBucket: kind => { this.location.reviewBucket = kind; },
+      renderDocument: (parent, doc) => {
+        const source = sources.get(doc.path);
+        if (source) this.rows(parent, [source], 'review');
+      },
       canOpen: ref => this.app.vault.getAbstractFileByPath(ref.split('#')[0]) instanceof TFile,
       open: ref => void this.openReviewNote(ref),
       notify: message => new Notice(message),
@@ -627,12 +660,13 @@ export class DocHubView extends ItemView {
       const file = vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile) || file.path !== path || this.closed) throw Error();
       const anchor = ref.slice(path.length + 1);
-      const range = anchor && headingRange(metadataCache.getFileCache(file)?.headings ?? [], anchor);
+      const location = anchor && await readingLocation(metadataCache.getFileCache(file)?.headings ?? [], anchor,
+        () => vault.cachedRead(file));
+      if (this.closed || vault.getAbstractFileByPath(path) !== file) return;
       const leaf = workspace.getLeaf('tab');
       await leaf.openFile(file);
-      if (range && leaf.getViewState().state?.file === path) {
-        leaf.setEphemeralState({ line: range.start.position.start.line, subpath: '#' + anchor });
-      } else if (anchor) new Notice('标题无法唯一定位，已打开整篇原文。');
+      if (location && leaf.getViewState().state?.file === path) leaf.setEphemeralState(location);
+      else if (anchor) new Notice('标题或锚点无法唯一定位，已打开整篇原文。');
     } catch {
       new Notice('未能核实资料位置，请刷新后重试。');
     }
@@ -650,6 +684,7 @@ export class DocHubView extends ItemView {
     searchBox.hidden = landing;
     filters.hidden = landing;
     if (this.loading) { this.empty('正在读取资料…'); return; }
+    if (this.healthNotice) sub.createDiv({ cls: 'fd-knowledge-note', text: this.healthNotice });
     if (this.unresolved) sub.createDiv({ cls: 'fd-knowledge-note', text: this.unresolved + ' 份资料等待 Obsidian 解析属性' });
     if (this.tab === 'home') { this.renderHome(space); return; }
     const { base, visible, projects } = matchingDocs(this.docs, this.location, this.warnings);
@@ -659,16 +694,17 @@ export class DocHubView extends ItemView {
       topics: '按主题标签查找导读和相关笔记。',
       pinned: '置顶的资料按回看时间排列，未回看的排在最前。',
       project: '共享资料会同时出现在它关联的项目中。',
-      review: '打开原文并查看关联依据。已回看只记录阅读日期，不会消除核对提示。',
+      review: '展开详情核对引用。标记已回看只记录阅读日期。',
       history: '只显示已取代或归档的资料。',
     };
     const items = this.tab === 'review' ? this.candidates(this.filter.project) : [];
-    const count = this.tab === 'review' ? (visible.length + items.length) + ' 项' : visible.length + ' 份';
+    const count = this.tab === 'review'
+      ? reviewCounts(items, this.reviewDocuments(visible)).total + ' 项'
+      : visible.length + ' 份';
     this.title(TITLES[this.tab], count + ' · ' + hints[this.tab]);
-    this.renderFilters(projects, base.length);
-    if (this.tab === 'review') this.showReview(items);
-    if (!visible.length && this.tab === 'review') {
-      this.empty('当前范围暂无结构提示。');
+    this.renderFilters(projects, this.tab === 'review' ? reviewCounts([], this.reviewDocuments(base)).total : base.length);
+    if (this.tab === 'review') {
+      this.showReview(items, [...visible].sort((a, b) => b.mtime - a.mtime));
       return;
     }
     if (!visible.length) {
@@ -678,7 +714,6 @@ export class DocHubView extends ItemView {
     if (this.tab === 'project') this.renderProjects(visible);
     else if (this.tab === 'topics') this.renderTopics(visible);
     else if (this.tab === 'pinned') this.rows(list, pinnedDocs(visible), 'saved');
-    else if (this.tab === 'review') this.rows(list, [...visible].sort((a, b) => b.mtime - a.mtime), 'review');
     else this.renderRecent(visible);
   }
 
@@ -818,7 +853,7 @@ export class DocHubView extends ItemView {
     tab('topics', guides.length ? '主题导读' : '阅读入口', guides.length || entries.length);
     tab('docs', '资料', current.length);
     const items = reviewItems(this.review, name);
-    tab('review', '待核对', pending.length + items.length);
+    tab('review', '待核对', reviewCounts(items, this.reviewDocuments(pending)).total);
     const file = this.projectFile(name);
     if (file) {
       this.button(bar, 'link', '项目卡', () => {
@@ -827,9 +862,7 @@ export class DocHubView extends ItemView {
       if (this.onRelations) this.iconButton(bar, 'panel-right', '查看项目关联', () => this.onRelations?.(file));
     }
     if (this.location.section === 'review') {
-      this.showReview(items);
-      this.rows(list, pending, 'review');
-      if (!pending.length) this.empty('该项目暂无结构提示。');
+      this.showReview(items, pending);
     } else if (this.location.section === 'docs') {
       this.rows(list, current, 'library');
       if (!current.length) this.empty('该项目没有当前资料。');
@@ -897,7 +930,6 @@ export class DocHubView extends ItemView {
       const copy = link.createSpan({ cls: 'fd-knowledge-copy' });
       copy.createEl('strong', { text: doc.title });
       if (mode === 'review') {
-        for (const reason of this.warnings.get(doc.path) ?? []) copy.createSpan({ cls: 'fd-knowledge-warning', text: reason });
         copy.createSpan({ cls: 'fd-knowledge-note', text: doc.reviewedAt === null ? '尚未回看' : '上次回看 ' + formatLocalDate(new Date(doc.reviewedAt)) });
       } else if (mode !== 'brief' && doc.summary) copy.createSpan({ cls: 'fd-knowledge-note', text: doc.summary });
       const details = [

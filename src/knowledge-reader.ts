@@ -1,4 +1,5 @@
 import type { HeadingCache } from 'obsidian';
+import { knowledgeSourceRange } from '../web-workbench/flowdesk-workbench/knowledge-markdown.mjs';
 import { stripFrontmatter } from './doc-hub-data';
 
 export function headingRange(headings: HeadingCache[], anchor: string) {
@@ -9,15 +10,37 @@ export function headingRange(headings: HeadingCache[], anchor: string) {
   return { start, end };
 }
 
+function sourceRange(text: string, anchor: string) {
+  const body = stripFrontmatter(text);
+  const range = knowledgeSourceRange(body, anchor);
+  if (!range) return;
+  const prefix = text.slice(0, text.length - body.length);
+  return { ...range, line: range.line + prefix.split('\n').length - 1, body };
+}
+
+export async function readingLocation(headings: HeadingCache[], anchor: string, load: () => Promise<string>) {
+  const hits = headings.filter((h) => h.heading === anchor);
+  if (hits.length > 1) return;
+  if (hits.length) return { line: hits[0].position.start.line, subpath: '#' + anchor };
+  const target = sourceRange(await load(), anchor);
+  if (target) return { line: target.line };
+}
+
 export function excerpt(text: string, headings: HeadingCache[], anchor: string): string {
   let body: string;
   if (anchor) {
     const range = headingRange(headings, anchor);
-    if (!range) return '未找到唯一匹配的标题，请打开原文核对。';
-    const { start, end } = range;
-    const title = text.slice(start.position.start.offset, start.position.end.offset);
-    if (!title.includes(anchor)) return '标题位置已变化，请打开原文核对。';
-    body = text.slice(start.position.end.offset, end?.position.start.offset);
+    if (range) {
+      const { start, end } = range;
+      const title = text.slice(start.position.start.offset, start.position.end.offset);
+      if (!title.includes(anchor)) return '标题位置已变化，请打开原文核对。';
+      body = text.slice(start.position.end.offset, end?.position.start.offset);
+    } else {
+      if (headings.some((h) => h.heading === anchor)) return '未找到唯一匹配的标题，请打开原文核对。';
+      const target = sourceRange(text, anchor);
+      if (!target) return '未找到唯一匹配的标题或锚点，请打开原文核对。';
+      body = target.body.split(/\r?\n/u).slice(target.contentLine, target.endLine).join('\n');
+    }
   } else body = stripFrontmatter(text);
   body = body.trim();
   if (!body) return '暂无正文，打开原文查看。';

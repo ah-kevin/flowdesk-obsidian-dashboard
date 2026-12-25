@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parse } from 'yaml';
+import { buildLibrary } from './public/knowledge-model.mjs';
 import { propertyStrings, shortText, stringValue } from './vault.mjs';
 import {
   knowledgeHeading,
@@ -66,7 +67,7 @@ function decodeNote(buffer) {
   if (!frontmatter) throw new Error('Incomplete knowledge frontmatter');
   const metadata = parse(frontmatter[1] ?? '', { maxAliasCount: 25, logLevel: 'error' }) ?? {};
   if (Object.getPrototypeOf(metadata) !== Object.prototype) throw new Error('Invalid knowledge frontmatter');
-  return { metadata, body: text.slice(frontmatter[0].length) };
+  return { metadata, body: text.slice(frontmatter[0].length), headerLines: frontmatter[0].split('\n').length - 1 };
 }
 
 async function checkedNotePath(vault, path) {
@@ -87,8 +88,8 @@ function sameVersion(first, second) {
   );
 }
 
-async function readNote(vault, path) {
-  const { filePath, stats } = await checkedNotePath(vault, path);
+async function readNote(vault, path, checked) {
+  const { filePath, stats } = checked ?? await checkedNotePath(vault, path);
   const file = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = await file.stat();
@@ -237,31 +238,75 @@ function resolveReference(ref, source, index, currentHeadings) {
     : { path, heading, historical: entry.document.historical };
 }
 
-function projectedReferences(entry, index) {
+// Only paths already in the knowledge index can become links. Classifying a
+// reference must never probe another folder or reveal a machine-local pathname.
+function unresolvedFinding(ref, field, source, index, complete) {
+  const raw = ref.target;
+  const split = raw.indexOf('#');
+  const file = decodeReference(split < 0 ? raw : raw.slice(0, split), ref.wiki);
+  const heading = split < 0 ? '' : decodeReference(raw.slice(split + 1), ref.wiki)?.trim();
+  const dependency = field && field !== 'related';
+  const unknown = (reason, target) => ({ kind: 'unverified', reason, ...(target && { target }) });
+  if (file === null || heading === undefined) return unknown('链接编码无法识别，请查看原文');
+  if (file.startsWith('/') || file.startsWith('~') || invalidPathCharacter.test(file) ||
+      externalTarget.test(file) || /[\\\u0000-\u001f\u007f]/u.test(heading)) {
+    return unknown(ref.line ? '本机路径仅能在原文核实，见第 ' + ref.line + ' 行附近' : '本机路径不在知识目录内，请在原文核实');
+  }
+  if (file && !file.endsWith('.md') && (!ref.wiki || /\.[a-z\d]+$/iu.test(file)) && !dependency) return;
+  const explicit = !ref.wiki || /^(?:Notes\/|\.\.?\/)/u.test(file);
+  const refPath = file && ref.wiki && !file.endsWith('.md') ? file + '.md' : file;
+  const destination = !file ? source : file.startsWith('Notes/') ? refPath
+    : explicit ? posix.join(posix.dirname(source), refPath) : refPath;
+  if (file && ((explicit && !kindFor(destination)) || (!explicit && file.includes('/') &&
+      ![...folders.keys()].some(folder => file.startsWith(folder + '/'))))) {
+    // Task, Case, archive/event and dashboard links are useful context. They
+    // are not Wiki destinations, even when they occur in a related property.
+    return dependency ? unknown('依据或替代关系超出知识目录，请在原文核实') : undefined;
+  }
+  const entry = resolveEntry(file, ref.wiki, source, index);
+  const label = entry?.document.path ?? destination;
+  const safe = label && !label.includes('..') && !label.startsWith('.') && !/\s[\/~]/u.test(label)
+    && !/(?:^|[\s:=（(])[/~]|file:\/|\\/iu.test(heading);
+  const target = safe ? (label + (heading ? '#' + heading : '')).slice(0, 360) : undefined;
+  if (heading?.startsWith('^')) return unknown('块引用需在原文核实', target);
+  if (entry && heading) {
+    const matches = entry.headings.filter(h => knowledgeHeading([h], heading));
+    if (matches.length > 1) return unknown('同名章节或锚点不唯一', target);
+    return { kind: 'reference', reason: '目标文档中找不到对应章节或锚点', target };
+  }
+  if (!explicit) return unknown('短链接无法在知识目录中唯一定位', target);
+  if (!complete) return unknown('目录读取不完整，暂不能判断目标是否存在', target);
+  return { kind: 'reference', reason: '知识目录中找不到目标文档', target };
+}
+
+function projectedReferences(entry, index, complete) {
   const { document, references, relationRefs, reviewState } = entry;
   const { path } = document;
   const links = new Set();
-  const warnings = new Set();
-  const unresolved = new Set();
-  if (reviewState === 'needs_review') warnings.add('已标记待核对');
+  const findings = new Map();
+  function report(key, finding) {
+    if (!finding || document.historical) return;
+    if (!findings.has(key) || finding.kind === 'reference') findings.set(key, finding);
+  }
+  if (reviewState === 'needs_review') report('flag', {
+    kind: 'review', reason: document.reviewReason || '已标记待核对',
+  });
   function resolve(ref, field) {
     if (!ref.target || externalTarget.test(ref.target)) return [];
     const result = resolveReference(ref, path, index);
     if (!result) {
-      const target = ref.target.split('#', 1)[0];
-      // Only the four knowledge folders are indexed. Other links are not necessarily broken.
-      if (!field && /^(?:Tasks\/|Notes\/(?!Projects\/|Docs\/|Plans\/|Research\/))/iu.test(target)) return [];
-      const noteLink = /\.md$/iu.test(target) || (ref.wiki && !/\.[a-z\d]+$/iu.test(target));
-      if (field || noteLink || target === '') unresolved.add(ref.target);
+      report('ref:' + ref.target, unresolvedFinding(ref, field, path, index, complete));
       return [];
     }
-    if (field === 'sources' || field === 'supersedes' || field === 'superseded_by') {
-      if (result.path === path) warnings.add('依据或替代关系指向自身');
-      else if (field === 'sources' && result.historical) warnings.add('引用了历史依据');
-      else if (field === 'superseded_by' || (field === 'supersedes' && !result.historical))
-        warnings.add('被替代资料仍在普通视图中');
-    }
     const reference = result.heading ? result.path + '#' + result.heading : result.path;
+    if (field === 'sources' || field === 'supersedes' || field === 'superseded_by') {
+      let reason;
+      if (result.path === path) reason = '依据或替代关系指向自身';
+      else if (field === 'sources' && result.historical) reason = '引用了历史依据';
+      else if (field === 'superseded_by' || (field === 'supersedes' && !result.historical))
+        reason = '被替代资料仍在普通视图中';
+      if (reason) report(field + ':' + reference, { kind: 'reference', reason, target: reference });
+    }
     links.add(reference);
     return [reference];
   }
@@ -269,11 +314,29 @@ function projectedReferences(entry, index) {
     relationRefs.map(([field, refs]) => [field, [...new Set(refs.flatMap((ref) => resolve(ref, field)))]])
   );
   for (const ref of references) resolve(ref);
-  if (unresolved.size) warnings.add(`有 ${unresolved.size} 条知识引用无法解析`);
-  return { ...document, ...relations, links: [...links], warnings: document.historical ? [] : [...warnings] };
+  const details = [...findings.values()];
+  const warnings = [...new Set(details.filter(f => f.kind !== 'unverified').map(f => f.reason))];
+  return { ...document, ...relations, links: [...links], warnings, findings: details };
 }
 
-export async function readKnowledgeIndex(vault) {
+// A desktop tab receives many metadata events. Reuse only parsed entries with
+// the same file identity, recomputing all link decisions against the new index.
+export function createKnowledgeHealthReader() {
+  let previous;
+  return async vault => {
+    const catalog = await readKnowledgeIndex(vault, previous?.vault === vault ? previous.index : undefined);
+    previous = {vault, index: catalog.index};
+    const library = buildLibrary(catalog.documents);
+    return {
+      source: catalog.source,
+      documents: library.current.map(note => ({
+        path: note.path, projects: library.members(note), findings: note.findings,
+      })),
+    };
+  };
+}
+
+export async function readKnowledgeIndex(vault, previous) {
   const scans = await Promise.all([...folders.keys()].map((folder) => scanFolder(vault, 'Notes/' + folder)));
   const paths = new Map();
   let unreadable = scans.reduce((total, scan) => total + scan.unreadable, 0);
@@ -289,7 +352,10 @@ export async function readKnowledgeIndex(vault) {
   for (let offset = 0; offset < candidates.length; offset += batchSize) {
     const notes = await Promise.allSettled(
       candidates.slice(offset, offset + batchSize).map(async (path) => {
-        const note = await readNote(vault, path);
+        const checked = await checkedNotePath(vault, path);
+        const cached = previous?.byPath.get(filenameKey(path));
+        if (cached && cached.document.path === path && sameVersion(cached.stats, checked.stats)) return cached;
+        const note = await readNote(vault, path, checked);
         const parsed = parseKnowledgeMarkdown(note.body);
         const document = noteRecord(path, note, parsed);
         const projects = propertyStrings([note.metadata.project, note.metadata.projects])
@@ -301,8 +367,10 @@ export async function readKnowledgeIndex(vault) {
         ]);
         return {
           document,
+          stats: checked.stats,
           headings: parsed.headings,
-          references: [...parsed.references, ...projects],
+          references: [...parsed.references.map(ref => ref.line
+            ? { ...ref, line: ref.line + (note.headerLines ?? 0) } : ref), ...projects],
           relationRefs,
           reviewState: note.metadata.review_state,
         };
@@ -315,7 +383,7 @@ export async function readKnowledgeIndex(vault) {
   }
   const index = makeLinkIndex(entries);
   const documents = entries
-    .map((entry) => projectedReferences(entry, index))
+    .map((entry) => projectedReferences(entry, index, unreadable === 0))
     .sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path, 'zh-CN'));
   const source = {
     status: !scans.some((scan) => scan.available) ? 'unavailable' : unreadable ? 'degraded' : 'ok',

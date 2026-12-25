@@ -2234,3 +2234,14 @@ summary:hover {
 }
 .wikiReview button:hover { text-decoration: underline; }
 .wikiReview button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.wikiReview summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wikiReview .wikiFilters { display: flex; gap: 4px; flex-wrap: wrap; margin: 14px 0 8px; }
+.wikiReview .wikiFilters button { border-radius: 6px; padding: 5px 10px; color: inherit; }
+.wikiReview .wikiFilters button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-weight: 600;
+}
+.wikiReview .wikiDocument { border-top: 1px solid var(--line); padding: 9px 0; }
+.wikiReview .wikiFindings { margin-top: 3px; }
+.wikiReview .wikiFindings .wikiLine { padding: 3px 0; }
+.wikiReview .wikiFindings code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

@@ -1,4 +1,4 @@
-import { governanceProjects, reviewItems, renderReview } from './knowledge-review.mjs';
+import { governanceProjects, reviewItems, reviewCounts, renderReview } from './knowledge-review.mjs';
 import { ic, logo, cover } from './knowledge-icons.mjs';
 import {
   buildLibrary,
@@ -160,7 +160,7 @@ function navPanel() {
     menu.push(library.projects.get(activeProject));
   left.innerHTML = `<a href="/" class="brand" title="返回 FlowDesk 工作台">${logo}<b>FlowDesk</b><span>知识库</span></a>
   ${button('search', ic('search', 16) + '<span>搜索知识</span><kbd>⌘ K</kbd>', 'finder')}
-  <div class="group">${nav({ page: 'home' }, 'home', '知识首页')}${nav({ page: 'topics' }, 'layers', '所有主题')}${nav({ page: 'library' }, 'stack', '资料库')}${nav({ page: 'review' }, 'flag', '待核对', library.pending.length + review.items.length)}${nav({ page: 'history' }, 'archive', '历史资料')}</div>
+  <div class="group">${nav({ page: 'home' }, 'home', '知识首页')}${nav({ page: 'topics' }, 'layers', '所有主题')}${nav({ page: 'library' }, 'stack', '资料库')}${nav({ page: 'review' }, 'flag', '待核对', reviewCounts(review.items, library.pending).total)}${nav({ page: 'history' }, 'archive', '历史资料')}</div>
   <div class="group"><div class="navlabel">${pageLink('projects', '项目空间')}</div>
   ${menu
     .map(
@@ -261,10 +261,10 @@ function tabs(key, options, defaultKey = '') {
 function projectPage() {
   const p = library.projects.get(state.project);
   if (!p) return recover('项目不存在或已移出当前范围。');
-  const pending = p.docs.filter((d) => d.warnings.length);
+  const pending = reviewDocuments(p.name);
   const section = state.category || (p.topics.length ? 'topics' : 'docs');
   const secondary =
-    section === 'review' ? '<div id="wiki-review"></div>' + reviewList(pending) : feed(section === 'topics' ? p.topics : p.docs);
+    section === 'review' ? '<div id="wiki-review"></div>' : feed(section === 'topics' ? p.topics : p.docs);
   const green = library.indexed.indexOf(p) % 2 === 0;
   return `<div class="projectHero ${green ? 'green' : 'violet'}">${cover(green ? 'field' : 'layers')}<div class="kicker">${ic('folder', 16)}项目空间</div><h1>${esc(p.name)}</h1><p>${esc(p.card?.summary || `${p.docs.length} 份关联资料`)}</p></div>
    <div class="project-tabs">${tabs(
@@ -272,7 +272,7 @@ function projectPage() {
      [
        ['topics', '主题导读 ' + p.topics.length],
        ['docs', '资料 ' + p.docs.length],
-       ['review', '待核对 ' + (pending.length + reviewItems(review, p.name).length)],
+       ['review', '待核对 ' + reviewCounts(reviewItems(review, p.name), pending).total],
      ],
      section
    )}${p.card ? open(p.card.path, '项目卡' + ic('right', 15), 'textLink') : ''}</div>
@@ -280,18 +280,10 @@ function projectPage() {
    ${section === 'topics' && !p.topics.length ? '<p class="foot">暂未维护主题导读，已有资料仍可直接查阅。</p>' : ''}${secondary}
    ${p.related.size ? block('关联工程', projectLinks([...p.related].map(projectName))) : ''}`;
 }
-function reviewList(items) {
-  return list(
-    items,
-    (n) =>
-      `<div class="checkRow" data-note="${esc(n.path)}">${link(
-        { path: n.path, category: 'review' },
-        `<span class="line">${tag(n.warnings[0], 'amber')}<small>${esc(n.projects[0] || label(n))}</small></span><strong>${esc(n.title)}</strong>
-   <p>${esc(n.reviewReason || n.warnings.slice(1).join(' · '))}</p><span class="textLink">阅读并核对 ${ic('arrow', 14)}</span>`,
-        'issue'
-      )}</div>`,
-    '当前范围暂无结构提示。'
-  );
+function reviewDocuments(project, query = '') {
+  const rows = library.pending.filter(n => !project || library.members(n).includes(project));
+  const scoped = state.page === 'review' ? filterCollection(rows) : rows;
+  return filtered(scoped.map(n => ({ ...n, projects: library.members(n) })), query);
 }
 function projectSelector() {
   const names = new Set(library.indexed.map(p => p.name));
@@ -300,6 +292,13 @@ function projectSelector() {
     for (const item of review.items) for (const name of item.subjects ?? [item.project]) names.add(name);
   }
   return `<select id="project-select" aria-label="按项目筛选" class="jump"><option value="">全部项目</option>${[...names].map((name) => `<option ${state.project === name ? 'selected' : ''} value="${esc(name)}">${esc(name)}</option>`).join('')}</select>`;
+}
+function filterCollection(rows) {
+  if (state.tag) rows = rows.filter(n => n.tags.includes(state.tag));
+  if (state.category === 'shared') return rows.filter(n => library.members(n).length > 1);
+  if (state.category === 'unassigned') return rows.filter(n => !library.members(n).length);
+  if (state.category && state.category !== 'current') return rows.filter(n => n.kind === state.category);
+  return rows;
 }
 function collection() {
   let rows;
@@ -313,22 +312,15 @@ function collection() {
     case 'topics':
       rows = library.topics;
       break;
-    case 'review':
-      rows = library.pending;
-      break;
     default:
       rows = library.current;
   }
   if (state.project) rows = rows.filter((n) => library.members(n).includes(state.project));
-  if (state.tag) rows = rows.filter((n) => n.tags.includes(state.tag));
-  if (state.category === 'shared') rows = rows.filter((n) => library.members(n).length > 1);
-  else if (state.category === 'unassigned') rows = rows.filter((n) => !library.members(n).length);
-  else if (state.category && state.category !== 'current')
-    rows = rows.filter((n) => n.kind === state.category);
+  rows = filterCollection(rows);
   const desc = {
     saved: '本次快捷访问只保存在当前标签页，刷新目录不会写入文档。',
     history: '保留已归档和已被替代的资料，使用前请核对适用范围。',
-    review: '结构提示仅用于回查原文，阅读日期不会消除这些提示。',
+    review: '按来源查看知识变化和引用问题，展开详情核对具体依据。',
     topics: '主题导读按具体问题组织，点击标题查看正文和依据。',
   };
   let markup = title(
@@ -339,18 +331,11 @@ function collection() {
   if (state.page === 'library')
     markup += `<div class="project-tabs">${tabs('category', Object.entries(groupTitle), 'current')}</div>`;
   if (state.tag) markup += link({ ...state, tag: '' }, '#' + esc(state.tag) + ' ×', 'toolbtn');
-  const count = filtered(rows, state.query).length;
-  const total = state.page === 'review' ? count + reviewItems(review, state.project, state.query).length : count;
+  const total = state.page === 'review'
+    ? reviewCounts(reviewItems(review, state.project, state.query), reviewDocuments(state.project, state.query)).total
+    : filtered(rows, state.query).length;
   markup += `<form class="librarySearch"><input type="search" name="query" placeholder="标题、摘要、标签或项目" aria-label="在列表内搜索" value="${esc(state.query)}">${button('filter', '筛选', 'toolbtn')}${state.query ? link({ ...state, query: '' }, '清除', 'bare') : ''}<small>${total} ${state.page === 'review' ? '项' : '份'}</small></form>`;
-  if (state.page === 'review') {
-    const pending = filtered(rows, state.query);
-    return (
-      markup +
-      '<div id="wiki-review"></div>' +
-      reviewList(pending.slice(0, offset)) +
-      (pending.length > offset ? button('more', '查看更多', 'toolbtn full') : '')
-    );
-  }
+  if (state.page === 'review') return markup + '<div id="wiki-review"></div>';
   if (state.page === 'topics' && !library.topics.length)
     return (
       markup +
@@ -383,7 +368,7 @@ function previewContext() {
     library.records.get(fixed) || library.records.get(selected) || library.records.get(state.path);
   if (focus) return focus;
   if (state.page === 'space' && project?.card) return project.card;
-  const first = main.querySelector('[data-note]')?.dataset.note;
+  const first = [...main.querySelectorAll('[data-note]')].find(row => !row.closest('[hidden]'))?.dataset.note;
   if (first) return library.records.get(first);
   if (state.page === 'home' || state.page === 'space') return recommendations(project)[0] || project?.card;
   return null;
@@ -510,6 +495,13 @@ function render(restore = 0) {
   if (slot) renderReview(slot, review, reviewItems(review, state.project, state.query), {
     project: state.project,
     query: state.query,
+    documents: reviewDocuments(state.project, state.query),
+    openDocument: path => navigate({ path, category: 'review' }),
+    activeBucket: history.state?.reviewBucket,
+    selectBucket: reviewBucket => {
+      history.replaceState({ ...history.state, reviewBucket }, '', location.href);
+      renderPanel();
+    },
     canOpen: ref => library.records.has(split(ref).path),
     open: ref => navigate(split(ref)),
     notify,

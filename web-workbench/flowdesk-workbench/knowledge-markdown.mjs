@@ -4,6 +4,98 @@ import { configureFlowDeskMarkdown } from './markdown-extensions.mjs';
 
 const md = configureFlowDeskMarkdown(new MarkdownIt({ html: false, linkify: false }));
 
+// Recognize only empty named anchors in Markdown source, before entity decoding.
+// Code spans, escapes and fenced code are consumed by Markdown's own rules.
+const namedAnchor = /^<a[ \t]+(?:id|name)[ \t]*=[ \t]*(["'])([\p{L}\p{M}\p{N}_.:-]+)\1[ \t]*>[ \t]*<\/a>/iu;
+// Keep examples and attributes literal. These matches are always escaped as text.
+const literalTag = /^<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/iu;
+md.inline.ruler.after('flowdesk_internal_comment', 'knowledge_anchor', (state, silent) => {
+  const source = state.src.slice(state.pos, state.posMax);
+  const until = state.env.literalEnd;
+  if (until || source.startsWith('<!--')) {
+    if (silent) return false;
+    const delimiter = until || '-->';
+    const end = source.toLowerCase().indexOf(delimiter);
+    state.env.literalEnd = end < 0 ? delimiter : null;
+    const length = end < 0 ? source.length : end + delimiter.length;
+    state.pending += source.slice(0, length);
+    state.pos += length;
+    return true;
+  }
+  if (state.linkLevel || source[0] !== '<') return false;
+  const match = namedAnchor.exec(source);
+  if (match) {
+    if (!silent) state.push('knowledge_anchor', 'span', 0).content = match[2];
+    state.pos += match[0].length;
+    return true;
+  }
+  const tag = literalTag.exec(source);
+  if (!tag || silent) return false;
+  if (/^(?:pre|code|script|style|textarea)$/iu.test(tag[1])) {
+    state.env.literalEnd = '</' + tag[1].toLowerCase() + '>';
+  }
+  state.pending += tag[0];
+  state.pos += tag[0].length;
+  return true;
+});
+
+md.renderer.rules.knowledge_anchor = (tokens, index) => '<span id="' + tokens[index].attrGet('id') + '"></span>';
+
+function isAnchorParagraph(open, children) {
+  return open.type === 'paragraph_open' && open.level === 0 && children.every((child) =>
+    child.type === 'knowledge_anchor' || child.type === 'softbreak' || child.type === 'hardbreak' ||
+    (child.type === 'text' && !child.content.trim()));
+}
+
+function collectAnchors(tokens) {
+  const targets = [];
+  const pending = [];
+  const attached = new Set();
+  let sequence = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.type !== 'inline') {
+      if (!['paragraph_open', 'paragraph_close', 'heading_open'].includes(token.type)) pending.length = 0;
+      continue;
+    }
+    const open = tokens[index - 1];
+    const anchors = token.children.filter((child) => child.type === 'knowledge_anchor');
+    for (const anchor of anchors) {
+      const id = 'knowledge-anchor-' + ++sequence;
+      anchor.attrSet('id', id);
+      targets.push({ id, text: '', level: 0, aliases: [anchor.content] });
+    }
+    if (anchors.length && isAnchorParagraph(open, token.children)) {
+      pending.push(...anchors);
+      token.children = anchors;
+      continue;
+    }
+    if (open.type === 'heading_open') {
+      const aliases = [];
+      const seen = new Set();
+      for (const anchor of [...pending, ...anchors]) {
+        const key = anchor.content.normalize('NFC').toLowerCase();
+        // A second occurrence must remain a separate target so lookup rejects ambiguity.
+        if (seen.has(key)) continue;
+        seen.add(key);
+        aliases.push(anchor.content);
+        attached.add(anchor.attrGet('id'));
+      }
+      open.meta = { aliases };
+    }
+    pending.length = 0;
+  }
+  // Avoid adding blank paragraphs between the section title and its aliases.
+  for (const [index, token] of tokens.entries()) {
+    if (token.type !== 'inline' || !token.children.length || tokens[index - 1].type !== 'paragraph_open') continue;
+    if (token.children.every((child) => child.type === 'knowledge_anchor' && attached.has(child.attrGet('id')))) {
+      tokens[index - 1].hidden = true;
+      tokens[index + 1].hidden = true;
+      token.children = [];
+    }
+  }
+  return targets.filter((target) => !attached.has(target.id));
+}
+
 md.inline.ruler.before('link', 'knowledge_wikilink', (state, silent) => {
   const embed = state.src.startsWith('![[', state.pos);
   if (state.linkLevel || (!embed && !state.src.startsWith('[[', state.pos))) return false;
@@ -61,20 +153,16 @@ export function parseKnowledgeMarkdown(body) {
   const references = [];
   const tags = new Set();
   let summary = '';
-  let anchors = [];
+  const targets = collectAnchors(tokens);
+  let row;
   for (const [index, token] of tokens.entries()) {
+    if (token.type === 'tr_open') row = token.map;
+    if (token.type === 'tr_close') row = null;
     if (token.type !== 'inline') continue;
+    // Table cells have no map of their own. Retain the enclosing row for source navigation.
+    if (!token.map && row) token.map = row;
     const previous = tokens[index - 1];
     const text = inlineText(token);
-    // Support explicitly named anchors immediately before a heading without enabling raw HTML.
-    const anchor = /^<a\s+(?:id|name)\s*=\s*(["'])([^"']+)\1\s*>\s*<\/a>$/iu.exec(token.content.trim());
-    if (anchor && previous.type === 'paragraph_open') {
-      anchors.push(anchor[2]);
-      previous.hidden = true;
-      tokens[index + 1].hidden = true;
-      token.children = [];
-      continue;
-    }
     if (previous.type === 'heading_open') {
       const id = 'knowledge-heading-' + String(headings.length + 1);
       previous.attrSet('id', id);
@@ -82,12 +170,14 @@ export function parseKnowledgeMarkdown(body) {
         id,
         text,
         level: Number(previous.tag.slice(1)),
-        ...(anchors.length && { aliases: anchors }),
+        ...(previous.meta.aliases.length && { aliases: previous.meta.aliases }),
       });
     }
-    anchors = [];
+
     if (!summary && previous.type === 'paragraph_open') summary = text;
-    references.push(...inlineReferences(token.children));
+    for (const ref of inlineReferences(token.children)) {
+      references.push(token.map ? { ...ref, line: token.map[0] + 1 } : ref);
+    }
     let link = false;
     for (const child of token.children) {
       if (child.type === 'link_open') link = true;
@@ -98,6 +188,7 @@ export function parseKnowledgeMarkdown(body) {
       }
     }
   }
+  headings.push(...targets);
   return { tokens, headings, references, tags: [...tags], summary };
 }
 
@@ -116,6 +207,31 @@ export function knowledgeHeading(headings, reference) {
         .replace(/\s+/gu, '-') === key
   );
   return slugs.length === 1 ? slugs[0] : null;
+}
+
+// Resolve a single opened note against exactly the same destinations used by the Web reader.
+// markdown-it maps are zero-based, with an exclusive end. Table cells inherit their row's map.
+export function knowledgeSourceRange(body, reference) {
+  const { tokens, headings } = parseKnowledgeMarkdown(body);
+  const target = knowledgeHeading(headings, reference);
+  if (!target) return;
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === 'heading_open' && token.attrGet('id') === target.id) {
+      const next = tokens.slice(index + 1).find((item) =>
+        item.type === 'heading_open' && Number(item.tag.slice(1)) <= target.level);
+      return { line: token.map[0], contentLine: token.map[1], endLine: next?.map[0] };
+    }
+    if (token.type !== 'inline' || !token.map) continue;
+    const block = token.map;
+    let line = block[0];
+    for (const child of token.children) {
+      if (child.type === 'knowledge_anchor' && child.attrGet('id') === target.id) {
+        const standalone = isAnchorParagraph(tokens[index - 1], token.children);
+        return { line, contentLine: line, endLine: standalone ? undefined : block[1] };
+      }
+      if (child.type === 'softbreak' || child.type === 'hardbreak') line++;
+    }
+  }
 }
 
 function linkAttrs(token, { path, heading }) {
