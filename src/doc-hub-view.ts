@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'util';
 import { FileSystemAdapter, ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
 import { checkedReviewPath, readWikiReview, type ReviewItem, type WikiReview } from '../web-workbench/flowdesk-workbench/wiki-review.mjs';
-import { governanceProjects, renderReview, reviewCounts, reviewItems, type ReviewFinding } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
-import { createKnowledgeHealthReader } from '../web-workbench/flowdesk-workbench/knowledge.mjs';
+import { portfolioLabel, portfolioView, governanceProjects, renderReview, reviewCounts, reviewItems, type ReviewFinding } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
+import { createKnowledgeHealthReader, type Portfolio } from '../web-workbench/flowdesk-workbench/knowledge.mjs';
 import { readingLocation } from './knowledge-reader';
 import { projectBacklinks } from './knowledge-links';
 import { projectCover } from './doc-hub-cover';
@@ -74,6 +74,7 @@ export class DocHubView extends ItemView {
   private healthNotice = '';
   private loading = true;
   private lastRefreshDay = '';
+  private portfolios: Portfolio[] = [];
   private projectSummaries = new Map<string, string>();
   private unresolved = 0;
   private showAllRecent = false;
@@ -194,7 +195,10 @@ export class DocHubView extends ItemView {
     const day = new Date().toDateString();
     if (!this.loading && this.unresolved === unresolved && this.healthNotice === healthNotice && this.lastRefreshDay === day
       && isDeepStrictEqual(this.docs, docs) && isDeepStrictEqual(this.warnings, warnings)
+      && isDeepStrictEqual(this.portfolios, catalog?.portfolios ?? [])
       && isDeepStrictEqual(this.projectSummaries, projectSummaries)) return;
+
+    this.portfolios = catalog?.portfolios ?? [];
 
     this.lastRefreshDay = day;
     this.healthNotice = healthNotice;
@@ -592,7 +596,11 @@ export class DocHubView extends ItemView {
     nav('review', 'flag');
     nav('history', 'history');
     nav('project', 'folders', '项目空间').addClass('is-section');
-    for (const { name, docs } of space.projects) {
+    const projects = [...space.projects];
+    for (const scope of this.portfolios) {
+      if (!projects.some(group => group.name === scope.name)) projects.push({ name: scope.name, docs: [], latest: 0 });
+    }
+    for (const { name, docs } of projects) {
       const active = this.tab === 'space' && name === this.filter.project;
       const link = this.button(tabs, 'nav-item', name, () => this.onProject(name));
       link.addClass(this.tone(name), 'is-project');
@@ -633,10 +641,11 @@ export class DocHubView extends ItemView {
     return docs.map(doc => ({ path: doc.path, title: doc.title, projects: doc.projects, findings: this.warnings.get(doc.path) ?? [] }));
   }
 
-  private showReview(items: ReviewItem[], docs: DocHubDoc[]): void {
+  private showReview(items: ReviewItem[], docs: DocHubDoc[], members?: string[]): void {
     const sources = new Map(docs.map(doc => [doc.path, doc]));
     renderReview(this.els.list, this.review, items, {
       project: this.filter.project,
+      members,
       query: this.filter.query,
       matchesTarget: this.reviewTargetFilter(),
       documents: this.reviewDocuments(docs),
@@ -832,7 +841,8 @@ export class DocHubView extends ItemView {
     const tags = [...new Set(docs.flatMap(doc => doc.topics ?? []))].slice(0, 3).join(' · ');
     const heading = parent.createSpan({ cls: 'fd-knowledge-name' });
     setIcon(heading.createSpan({ cls: 'fd-knowledge-icon' }), green ? 'leaf' : 'layers');
-    heading.createEl('strong', { text: hero ? '项目空间' : name });
+    const role = hero && portfolioLabel(this.portfolios.find(scope => scope.name === name));
+    heading.createEl('strong', { text: hero ? role || '项目空间' : name });
     if (hero) parent.createEl('h1', { text: name });
     const count = docs.filter(doc => doc.guide).length + ' 篇导读 · ' + docs.length + ' 份资料';
     parent.createSpan({ cls: 'fd-knowledge-summary', text: summary || tags || (hero ? count : '项目资料') });
@@ -840,19 +850,43 @@ export class DocHubView extends ItemView {
     parent.title = name;
   }
 
+  private portfolioLinks(list: HTMLElement, scope: Portfolio, combined: boolean): void {
+    if (scope.members.length) {
+      const controls = list.createDiv({ cls: 'fd-knowledge-switch' });
+      for (const [label, value] of [['本项目', false], ['项目组合', true]] as const) {
+        const button = this.button(controls, 'filter', label, () =>
+          this.navigate({ ...this.location, combined: value, scroll: 0, reviewBucket: undefined }));
+        button.setAttr('aria-pressed', String(combined === value));
+      }
+    }
+    if (!scope.members.length && !scope.references.length && !scope.rules.length && !scope.warnings.length) return;
+    const links = list.createDiv({ cls: 'fd-knowledge-links' });
+    for (const name of scope.members) this.button(links, 'tool', '直接成员 · ' + name, () => this.onProject(name), 'folder');
+    for (const name of scope.references) this.button(links, 'tool', '参考项目（不汇总） · ' + name, () => this.onProject(name), 'folder');
+    for (const ref of scope.rules) {
+      this.button(links, 'tool', '共享规则来源 · ' + ref.slice('Notes/Projects/'.length).replace('.md#', ' › '),
+        () => void this.openReviewNote(ref), 'arrow-up-right');
+    }
+    for (const warning of scope.warnings) list.createDiv({ cls: 'fd-knowledge-note', text: warning });
+  }
+
   private renderSpace(docs: DocHubDoc[]): void {
     const { list } = this.els;
     const name = this.filter.project!;
-    const { current, guides, pending, entries } = knowledgeSpace(docs, this.warnings);
+    const scope = this.portfolios.find(row => row.name === name);
+    const combined = !!this.location.combined && !!scope?.members.length;
+    const view = scope && portfolioView(scope, combined, this.docs, this.review);
+    const { current, guides, pending, entries } = knowledgeSpace(combined && view ? view.docs : docs, this.warnings);
     this.cover(list.createDiv({ cls: 'fd-knowledge-hero' }), name, current, true);
+    if (scope) this.portfolioLinks(list, scope, combined);
     const bar = list.createDiv({ cls: 'fd-knowledge-switch' });
     const tab = (id: ProjectSection, label: string, count: number) => {
-      const button = this.button(bar, 'filter', label + ' ' + count, () => this.navigate(page('space', { project: name }, id)));
+      const button = this.button(bar, 'filter', label + ' ' + count, () => this.navigate({ ...page('space', { project: name }, id), combined }));
       button.setAttr('aria-pressed', String(this.location.section === id));
     };
     tab('topics', guides.length ? '主题导读' : '阅读入口', guides.length || entries.length);
     tab('docs', '资料', current.length);
-    const items = reviewItems(this.review, name);
+    const items = view?.items ?? reviewItems(this.review, name);
     tab('review', '待核对', reviewCounts(items, this.reviewDocuments(pending)).total);
     const file = this.projectFile(name);
     if (file) {
@@ -862,7 +896,7 @@ export class DocHubView extends ItemView {
       if (this.onRelations) this.iconButton(bar, 'panel-right', '查看项目关联', () => this.onRelations?.(file));
     }
     if (this.location.section === 'review') {
-      this.showReview(items, pending);
+      this.showReview(items, pending, combined ? scope?.members : undefined);
     } else if (this.location.section === 'docs') {
       this.rows(list, current, 'library');
       if (!current.length) this.empty('该项目没有当前资料。');
@@ -870,7 +904,7 @@ export class DocHubView extends ItemView {
       this.renderTopics(guides.length ? guides : entries);
       if (!entries.length) this.empty('该项目暂无阅读入口，可切换到资料查看。');
       const shared = current.filter(doc => doc.projects.length > 1);
-      if (shared.length) {
+      if (shared.length && !combined) {
         this.section('关联项目', '查看共享资料', () => this.navigate(page('recent', { project: name, sharedOnly: true })));
         const links = list.createDiv({ cls: 'fd-knowledge-links' });
         for (const group of groupByProject(shared)) {
@@ -879,7 +913,7 @@ export class DocHubView extends ItemView {
       }
     }
     const history = this.docs.filter(doc => isHidden(doc) && doc.projects.includes(name));
-    if (history.length) this.button(list, 'more', '历史资料 · ' + history.length, () => this.navigate(page('history', { project: name })), 'history');
+    if (history.length && !combined) this.button(list, 'more', '历史资料 · ' + history.length, () => this.navigate(page('history', { project: name })), 'history');
   }
 
   private renderTopics(docs: DocHubDoc[]): void {

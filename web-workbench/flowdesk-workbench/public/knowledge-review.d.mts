@@ -21,6 +21,11 @@ export function reviewCounts(items: readonly ReviewItem[], documents: readonly P
   total: number;
 };
 
+export function portfolioLabel(scope?: import('../knowledge.mjs').Portfolio): string;
+export function portfolioView<T extends Pick<ReviewDocument, 'path' | 'projects'>>(
+  scope: import('../knowledge.mjs').Portfolio, combined: boolean, documents: T[], report: WikiReview
+): { docs: T[]; items: ReviewItem[] };
+
 export function reviewItems(report: WikiReview, project?: string, query?: string): ReviewItem[];
 export function governanceProjects(report: WikiReview): Set<string>;
 export function renderReview(parent: HTMLElement, report: WikiReview, items: ReviewItem[], actions: {
@@ -30,6 +35,7 @@ export function renderReview(parent: HTMLElement, report: WikiReview, items: Rev
   openDocument?(path: string): void;
   renderDocument?(parent: HTMLElement, doc: ReviewDocument): void;
   project?: string;
+  members?: string[];
   query?: string;
   matchesTarget?(path: string): boolean;
   canOpen(ref: string): boolean;

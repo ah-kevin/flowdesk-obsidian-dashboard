@@ -13,6 +13,7 @@ export interface KnowledgePage {
   tab: DocHubTab;
   filter: DocHubFilter;
   section: ProjectSection;
+  combined?: boolean;
   scroll: number;
   reviewBucket?: 'review' | 'reference' | 'unverified';
 }

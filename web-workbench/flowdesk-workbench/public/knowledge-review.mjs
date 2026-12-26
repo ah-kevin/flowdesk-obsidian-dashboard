@@ -4,6 +4,25 @@ const kinds = {
   add: ['建议新增', '先查同主题资料，判断应补充原文还是另建文档。'],
 };
 
+const roles = new Map([['workspace', '工作区'], ['product', '产品'], ['engineering', '工程']]);
+export function portfolioLabel(scope) {
+  return scope?.roles.map(role => roles.get(role)).filter(Boolean).join(' · ') || '';
+}
+
+// Single-hop display scope. It never changes ownership or the candidate's original review prompt.
+export function portfolioView(scope, combined, documents, report) {
+  const names = new Set([scope.name, ...(combined ? scope.members : [])]);
+  const docs = new Map();
+  for (const doc of documents) {
+    if (doc.projects.some(name => names.has(name))) docs.set(doc.path, doc);
+  }
+  const items = new Map();
+  for (const item of report.items) {
+    if ((item.subjects ?? [item.project]).some(name => names.has(name))) items.set(item.id, item);
+  }
+  return { docs: [...docs.values()], items: [...items.values()] };
+}
+
 const origins = { project: '项目卡', wiki: '知识文档', delivery: '交付记录', review: '复审记录' };
 const relations = { source: '依据变化', link: '链接关联', semantic: '语义关联' };
 const scopes = { section: '指定章节', document: '整篇文档', mixed: '章节与整篇文档' };
@@ -80,9 +99,10 @@ function renderGovernance(section, scan, actions, folded = false) {
   const { project, query = '', matchesTarget } = actions;
   const term = query.trim().toLowerCase();
   const matches = fields => !term || fields.join(' ').toLowerCase().includes(term);
-  const rows = scan.projects.filter(row => (!project || row.project === project)
+  const inScope = name => !project || name === project || actions.members?.includes(name);
+  const rows = scan.projects.filter(row => inScope(row.project)
     && matches([row.project, states[row.state], row.reason]));
-  const tips = scan.suggestions.filter(row => (!project || row.projects.includes(project))
+  const tips = scan.suggestions.filter(row => (!project || row.projects.some(inScope))
     && (!matchesTarget || matchesTarget(row.target))
     && matches([row.target, ...row.projects, suggestions[row.kind], row.reason, row.action]));
   const area = add(section, folded ? 'details' : 'div', '', 'wikiGovernance');

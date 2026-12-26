@@ -450,3 +450,44 @@ test('unreadable directories, ambiguous headings and block pointers stay outside
   assert.deepEqual(current.warnings, []);
   assert.deepEqual(current.findings.map(f => f.kind), ['unverified','unverified','unverified']);
 });
+
+test('direct portfolios separate references, verify rule headings and count shared evidence once', async t => {
+  const { vault, note } = await fixture(t);
+  const { createKnowledgeHealthReader } = await import('../knowledge.mjs');
+  const { portfolioLabel, portfolioView, reviewCounts } = await import('../public/knowledge-review.mjs');
+  const { toURL, routeFrom } = await import('../public/knowledge-model.mjs');
+  const card = (name, fields = '', body = '') =>
+    note('Notes/Projects/' + name + '.md', '---\ntype: project\n' + fields + '\n---\n' + body);
+  await card('Root', `roles: [product]
+components: ["[[Notes/Projects/A]]", "[[Notes/Projects/B]]", "[[Notes/Projects/Conflict]]", "[[Notes/Projects/Gone]]", "[[Notes/Projects/Paused]]", "[[Notes/Projects/Dup]]"]
+reference_projects: ["[[Notes/Projects/Ref]]", "[[Notes/Projects/Conflict]]"]
+shared_rules: ["[[Notes/Projects/Ref#共同约定]]", "[[Notes/Projects/Ref#外部]]", "[[Notes/Projects/Ref#空白]]", "[[Notes/Projects/B#Constraints]]", "[[Notes/Projects/Ref#重复]]"]`);
+  await card('A', 'components: ["[[Notes/Projects/C]]"]');
+  await card('B', '', '## Constraints\n## Constraints\n');
+  await card('Conflict');
+  await card('C');
+  await card('Paused', 'status: paused');
+  await card('Dup');
+  await card('Other/Dup');
+  await card('Ref', '', '## Constraints\n### 共同约定\n有效正文\n### 空白\n### 重复\n### 重复\n## 外部\n');
+  await card('Old');
+  await note(main, '---\nprojects: [A, B]\nreview_state: needs_review\n---\n文档');
+  await note(policy, '---\nprojects: [C, Ref]\n---\n参考');
+  const catalog = await readKnowledgeIndex(vault);
+  const health = await createKnowledgeHealthReader()(vault);
+  const root = catalog.documents.find(doc => doc.path === 'Notes/Projects/Root.md').portfolio;
+  assert.deepEqual(health.portfolios.find(scope => scope.name === 'Root'), root);
+  assert.equal(catalog.documents.find(doc => doc.path === 'Notes/Projects/Old.md').portfolio, undefined);
+  assert.deepEqual(root.members, ['A', 'B']);
+  assert.deepEqual(root.references, ['Ref']);
+  assert.deepEqual(root.rules, ['Notes/Projects/Ref.md#共同约定']);
+  assert.equal(root.warnings.length, 8);
+  assert.equal(portfolioLabel(root), '产品');
+  const report = { items: [{id: '1', subjects: ['A', 'B']}, {id: '2', project: 'Ref'}] };
+  assert.equal(portfolioView(root, false, health.documents, report).docs.length, 0);
+  const { docs, items } = portfolioView(root, true, health.documents, report);
+  assert.deepEqual(docs.map(doc => doc.path), [main]);
+  assert.deepEqual(items.map(item => item.id), ['1']);
+  assert.equal(reviewCounts(items, docs).total, 2);
+  assert.equal(routeFrom(new URL(toURL({page: 'space', project: 'Root', combined: true}), 'http://localhost').search).combined, true);
+});

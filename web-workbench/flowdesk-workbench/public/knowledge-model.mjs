@@ -185,6 +185,7 @@ function toURL(route) {
   for (const k of ['project', 'heading', 'category', 'query', 'tag']) {
     if (route[k]) params.set(k, route[k]);
   }
+  if (route.page === 'space' && route.combined) params.set('scope', 'combined');
   const qs = params.toString();
   return '/knowledge' + (qs ? '?' + qs : '');
 }
@@ -200,6 +201,7 @@ function routeFrom(query) {
   return {
     page,
     path,
+    ...(page === 'space' && args.get('scope') === 'combined' && { combined: true }),
     ...Object.fromEntries(
       ['project', 'heading', 'category', 'query', 'tag'].map((k) => [k, args.get(k) || ''])
     ),

@@ -1,4 +1,4 @@
-import { governanceProjects, reviewItems, reviewCounts, renderReview } from './knowledge-review.mjs';
+import { portfolioLabel, portfolioView, governanceProjects, reviewItems, reviewCounts, renderReview } from './knowledge-review.mjs';
 import { ic, logo, cover } from './knowledge-icons.mjs';
 import {
   buildLibrary,
@@ -258,21 +258,49 @@ function home() {
 function tabs(key, options, defaultKey = '') {
   return `<div class="tabs">${options.map(([k, t]) => link({ ...state, [key]: k }, esc(t), 'tab ' + ((state[key] || defaultKey) === k ? 'on' : ''))).join('')}</div>`;
 }
+function projectScope() {
+  const card = library.projects.get(state.project)?.card;
+  if (state.page !== 'space' || !card?.portfolio) return;
+  const scope = card.portfolio;
+  const combined = !!state.combined && scope.members.length > 0;
+  const { docs, items } = portfolioView(scope, combined,
+    library.current.map(note => ({ path: note.path, projects: library.members(note) })), review);
+  const paths = new Set(docs.map(doc => doc.path));
+  const pending = library.pending.filter(note => paths.has(note.path))
+    .map(note => ({ ...note, projects: library.members(note) }));
+  return { scope, combined, items, pending, paths };
+}
+
+function portfolioHeader({ scope, combined }) {
+  const buttons = scope.members.length ? tabs('combined', [[false, '本项目'], [true, '项目组合']], combined) : '';
+  const group = (title, names) => names.length ? `<div class="projectLinks">${title} · ${names.map(name =>
+    link(visitProject(name), esc(name), 'bare plainchip')).join('')}</div>` : '';
+  return `${buttons ? `<div class="project-tabs">${buttons}</div>` : ''}
+    <div class="portfolioSources">${group('直接成员', scope.members)}${group('参考项目（不汇总）', scope.references)}
+    ${scope.rules.map(ref => `<div class="projectLinks">共享规则来源 · ${open(ref, esc(ref.slice('Notes/Projects/'.length).replace('.md#', ' › ')), 'bare plainchip')}</div>`).join('')}
+    ${scope.warnings.length ? `<div class="banner amber">${scope.warnings.map(esc).join('；')}</div>` : ''}</div>`;
+}
+
 function projectPage() {
-  const p = library.projects.get(state.project);
+  let p = library.projects.get(state.project);
   if (!p) return recover('项目不存在或已移出当前范围。');
-  const pending = reviewDocuments(p.name);
+  const view = projectScope();
+  if (view?.combined) {
+    const docs = library.current.filter(doc => view.paths.has(doc.path));
+    p = { ...p, docs, topics: docs.filter(doc => doc.topic) };
+  }
+  const pending = view?.pending ?? reviewDocuments(p.name);
   const section = state.category || (p.topics.length ? 'topics' : 'docs');
   const secondary =
     section === 'review' ? '<div id="wiki-review"></div>' : feed(section === 'topics' ? p.topics : p.docs);
-  const green = library.indexed.indexOf(p) % 2 === 0;
-  return `<div class="projectHero ${green ? 'green' : 'violet'}">${cover(green ? 'field' : 'layers')}<div class="kicker">${ic('folder', 16)}项目空间</div><h1>${esc(p.name)}</h1><p>${esc(p.card?.summary || `${p.docs.length} 份关联资料`)}</p></div>
-   <div class="project-tabs">${tabs(
+  const green = library.indexed.indexOf(library.projects.get(p.name)) % 2 === 0;
+  return `<div class="projectHero ${green ? 'green' : 'violet'}">${cover(green ? 'field' : 'layers')}<div class="kicker">${ic('folder', 16)}${portfolioLabel(view?.scope) || '项目空间'}</div><h1>${esc(p.name)}</h1><p>${esc(p.card?.summary || `${p.docs.length} 份关联资料`)}</p></div>
+   ${view ? portfolioHeader(view) : ''}<div class="project-tabs">${tabs(
      'category',
      [
        ['topics', '主题导读 ' + p.topics.length],
        ['docs', '资料 ' + p.docs.length],
-       ['review', '待核对 ' + reviewCounts(reviewItems(review, p.name), pending).total],
+       ['review', '待核对 ' + reviewCounts(view?.items ?? reviewItems(review, p.name), pending).total],
      ],
      section
    )}${p.card ? open(p.card.path, '项目卡' + ic('right', 15), 'textLink') : ''}</div>
@@ -492,10 +520,12 @@ function render(restore = 0) {
       : '';
   main.innerHTML = `<div class="paper">${sourceBadge}${state.page === 'note' ? (n ? '<p class="empty">正在读取原文…</p>' : recover('未在知识目录中找到这份资料。')) : indexPage()}</div>`;
   const slot = main.querySelector('#wiki-review');
-  if (slot) renderReview(slot, review, reviewItems(review, state.project, state.query), {
+  const scope = slot && projectScope();
+  if (slot) renderReview(slot, review, scope?.items ?? reviewItems(review, state.project, state.query), {
     project: state.project,
+    members: scope?.combined ? scope.scope.members : undefined,
     query: state.query,
-    documents: reviewDocuments(state.project, state.query),
+    documents: scope?.pending ?? reviewDocuments(state.project, state.query),
     openDocument: path => navigate({ path, category: 'review' }),
     activeBucket: history.state?.reviewBucket,
     selectBucket: reviewBucket => {

@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { parse } from 'yaml';
-import { buildLibrary } from './public/knowledge-model.mjs';
+import { buildLibrary, projectName } from './public/knowledge-model.mjs';
 import { propertyStrings, shortText, stringValue } from './vault.mjs';
 import {
   knowledgeHeading,
@@ -319,8 +319,102 @@ function projectedReferences(entry, index, complete) {
   return { ...document, ...relations, links: [...links], warnings, findings: details };
 }
 
-// A desktop tab receives many metadata events. Reuse only parsed entries with
-// the same file identity, recomputing all link decisions against the new index.
+// Project relationships are explicit frontmatter only. Never infer members from body links.
+function projectMetadata(note, document, parsed) {
+  const { metadata } = note;
+  const activeProject = document.kind === 'project' && metadata.type === 'project' && !document.historical
+    && !metadata.archived && !metadata.superseded && (metadata.status === undefined || metadata.status === 'active')
+    && !propertyStrings(metadata.tags).some(tag => /^#?archive(d)?$/iu.test(tag));
+  if (!activeProject) return {};
+  const roles = propertyStrings(metadata.roles).filter(role => ['workspace', 'product', 'engineering'].includes(role));
+  const relations = {};
+  for (const key of ['components', 'reference_projects', 'shared_rules']) {
+    const values = metadata[key];
+    if (values === undefined || (Array.isArray(values) && !values.length)) continue;
+    const valid = Array.isArray(values) && values.every(v => typeof v === 'string')
+      && (key !== 'shared_rules' || values.length <= 32);
+    relations[key] = valid ? values : [];
+  }
+  // Cache only resolvable source anchors. No rule text or personal memory is sent to the views.
+  const anchors = new Set();
+  if (parsed.headings.some(h => h.text === 'Constraints' && h.level === 2)) {
+    const lines = note.body.split(/\r?\n/u);
+    const titles = parsed.tokens.filter(token => token.type === 'heading_open');
+    for (const [index, token] of titles.entries()) {
+      const heading = parsed.headings[index];
+      if (!ruleHeading(parsed.headings, heading.text)) continue;
+      const raw = lines[token.map[0]].replace(/^ {0,3}#{1,6}[ \t]+/u, '').replace(/[ \t]+#+[ \t]*$/u, '');
+      const next = titles.slice(index + 1).find(other => Number(other.tag.slice(1)) <= heading.level);
+      const content = lines.slice(token.map[1], next?.map[0]).join('\n').trim();
+      if (raw === heading.text && content && !content.includes('（此段落由自动沉淀填充')) anchors.add(heading.text);
+    }
+  }
+  return { activeProject, anchors, roles: [...new Set(roles)], relations: Object.keys(relations).length ? relations : undefined };
+}
+
+function ruleHeading(headings, anchor) {
+  const sections = headings.filter(h => h.level === 2 && h.text === 'Constraints');
+  const resolved = knowledgeHeading(headings, anchor);
+  if (sections.length !== 1 || !resolved || resolved.text !== anchor) return;
+  const start = headings.indexOf(sections[0]);
+  const index = headings.indexOf(resolved);
+  if (index < start || headings.slice(start + 1, index + 1).some(h => h.level <= 2)) return;
+  return resolved;
+}
+
+function projectScopes(entries, library) {
+  const cards = entries.filter(entry => entry.document.kind === 'project');
+  const paths = new Map();
+  for (const card of cards) {
+    const key = filenameKey(card.document.path).toLowerCase();
+    paths.set(key, paths.has(key) ? null : card);
+  }
+  const scopes = [];
+  for (const { document, relations, roles = [] } of cards) {
+    const name = projectName(document);
+    if (library.projects.get(name)?.card?.path !== document.path || (!relations && !roles.length)) continue;
+    if (!paths.get(filenameKey(document.path).toLowerCase())) {
+      scopes.push({ name, roles: [], members: [], references: [], rules: [], warnings: ['当前项目卡有歧义'] });
+      continue;
+    }
+    const scope = { name, roles, members: [], references: [], rules: [], warnings: [] };
+    for (const [field, values] of Object.entries(relations ?? {})) {
+      if (!values.length) scope.warnings.push(field + ' 需要有效的链接列表');
+      const rule = field === 'shared_rules';
+      for (const raw of new Set(values)) {
+        const match = /^\[\[Notes\/Projects\/([^#|/\\\[\]\x00-\x1f]+)(?:#([^#|\[\]\x00-\x1f]+))?\]\]$/u.exec(raw);
+        if (!match || Boolean(match[2]) !== rule || match[1].trim() !== match[1] || /^\.|\.md$/iu.test(match[1])
+          || (rule && (match[2].trim() !== match[2] || match[2].length > 240))) {
+          scope.warnings.push(field + ' 项目链接格式无效');
+          continue;
+        }
+        const target = match[1].normalize('NFC');
+        const path = 'Notes/Projects/' + target + '.md';
+        const entry = paths.get(path.toLowerCase());
+        const prefix = target + (rule ? '#' + match[2] : '') + ' · ';
+        if (name === target) scope.warnings.push(prefix + '不能引用自身');
+        else if (entry === null) scope.warnings.push(prefix + '项目卡有歧义');
+        else if (!entry || filenameKey(entry.document.path) !== path) scope.warnings.push(prefix + '项目卡不存在或不可读');
+        else if (!entry.activeProject)
+          scope.warnings.push(prefix + '项目已停用');
+        else if (library.projects.get(target)?.card?.path !== entry.document.path)
+          scope.warnings.push(prefix + '项目卡有歧义');
+        else if (rule) {
+          if (!entry.anchors.has(match[2])) scope.warnings.push(prefix + '需唯一的 Constraints 二级标题或其下唯一子标题，且内容非空');
+          else scope.rules.push(entry.document.path + '#' + match[2]);
+        } else if (field === 'components') scope.members.push(target);
+        else if (scope.members.includes(target)) {
+          scope.members = scope.members.filter(member => member !== target);
+          scope.warnings.push(prefix + '成员和参考项目冲突，两项均已排除');
+        } else scope.references.push(target);
+      }
+    }
+    for (const key of ['members', 'references', 'rules', 'warnings']) scope[key] = [...new Set(scope[key])];
+    scopes.push(scope);
+  }
+  return scopes;
+}
+
 export function createKnowledgeHealthReader() {
   let previous;
   return async vault => {
@@ -329,6 +423,7 @@ export function createKnowledgeHealthReader() {
     const library = buildLibrary(catalog.documents);
     return {
       source: catalog.source,
+      portfolios: catalog.documents.flatMap(doc => doc.portfolio ?? []),
       documents: library.current.map(note => ({
         path: note.path, projects: library.members(note), findings: note.findings,
       })),
@@ -336,6 +431,7 @@ export function createKnowledgeHealthReader() {
   };
 }
 
+// Reuse parsed entries with the same file identity, resolving links against the fresh index.
 export async function readKnowledgeIndex(vault, previous) {
   const scans = await Promise.all([...folders.keys()].map((folder) => scanFolder(vault, 'Notes/' + folder)));
   const paths = new Map();
@@ -367,6 +463,7 @@ export async function readKnowledgeIndex(vault, previous) {
         ]);
         return {
           document,
+          ...projectMetadata(note, document, parsed),
           stats: checked.stats,
           headings: parsed.headings,
           references: [...parsed.references.map(ref => ref.line
@@ -390,6 +487,10 @@ export async function readKnowledgeIndex(vault, previous) {
     at: new Date().toISOString(),
     ...(unreadable && { detail: `有 ${unreadable} 项知识笔记或目录无法读取。` }),
   };
+  if (entries.some(entry => entry.relations || entry.roles?.length)) {
+    const library = buildLibrary(documents);
+    for (const scope of projectScopes(entries, library)) library.projects.get(scope.name).card.portfolio = scope;
+  }
   return { documents, source, index };
 }
 

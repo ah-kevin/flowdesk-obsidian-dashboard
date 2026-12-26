@@ -791,6 +791,18 @@ kbd {
   color: var(--body);
   line-height: 1.7;
 }
+.portfolioSources:not(:empty) {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  color: var(--body);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.portfolioSources .plainchip {
+  max-width: 100%;
+  white-space: normal;
+}
 .project-tabs {
   gap: 10px;
   border-bottom: 1px solid var(--line);
