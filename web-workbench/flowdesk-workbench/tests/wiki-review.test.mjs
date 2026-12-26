@@ -167,6 +167,80 @@ function view(data, actions = {}) {
   return { nodes, output: nodes.map(n => n.textContent).join(' ') };
 }
 
+const partial = {
+  at, completed: '已核对试点名单', remaining: '需要现场证据', next: 'evidence',
+  evidence: '现场记录待补', ref: 'Tasks/示例.md', body: 'SECRET',
+};
+const baseline = { target, projects: item.projects, at, tracked: 1, total: 2, fingerprint: 'SECRET' };
+
+test('progress belongs to the original receipt, never closes it, follows no ref and does not alter the prompt', async t => {
+  const { write, read } = await fixture(t);
+  const items = [item, { ...item, id: 'b'.repeat(64), progress: partial }];
+  await write({ items, stats: { open: 2, applied: 0, dismissed: 0 } });
+  const data = await read();
+  assert.deepEqual(data.stats, { open: 2, applied: 0, dismissed: 0 });
+  assert.equal(reviewPrompt(data.items[1]), reviewPrompt(items[1]));
+  assert.equal(data.items[0].progress, undefined);
+  const visited = [];
+  const { nodes, output } = view(data, { canOpen: ref => { visited.push(ref); return false; }, documents: [] });
+  assert.match(output, /当前筛选待核对 2 项.*2 条相同提示.*仍待核对.*补充依据.*已核对试点名单.*需要现场证据.*现场记录待补.*Tasks\/示例.md.*bbbbbbbbbb/u);
+  assert.equal(nodes.filter(n => n.textContent === '复制核对指令').length, 2);
+  assert.ok(!visited.includes(partial.ref));
+  assert.doesNotMatch(JSON.stringify(data), /SECRET/u);
+  assert.match(output, /跟踪状态未知/u);
+  for (const next of ['edit', 'evidence', 'engineering', 'decision', 'follow_up']) {
+    await write({ items: [{ ...item, progress: { ...partial, next, ref: 'Notes/Sessions/后续.md' } }] });
+    assert.equal((await read()).items[0].progress.next, next);
+  }
+});
+
+test('tracking keeps separate scopes per target without counting a baseline as a finding', async t => {
+  const { write, read } = await fixture(t);
+  const tracking = [baseline, { ...baseline, projects: [item.projects[0]], tracked: 2 },
+    { ...baseline, projects: [item.projects[1]], tracked: 0 },
+    { ...baseline, projects: ['Notes/Projects/Else.md'], target: 'Notes/Research/研究.md' }];
+  await write({ tracking, truncated: true });
+  const data = await read();
+  assert.doesNotMatch(JSON.stringify(data), /SECRET/u);
+  const alpha = view(data, { project: 'Alpha', documents: [] }).output;
+  assert.match(alpha, /当前筛选待核对 1 项.*1 篇资料 · 2 组登记.*部分登记 1\/2.*已登记 2\/2/u);
+  assert.doesNotMatch(alpha, /未登记 0\/2|研究.md/u);
+  const combined = view(data, { project: 'Alpha', members: ['Beta'], documents: [] }).output;
+  assert.match(combined, /1 篇资料 · 3 组登记.*基线不能证明.*未登记 0\/2/u);
+  assert.doesNotMatch(combined, /研究.md/u);
+  assert.ok(governanceProjects(data).has('Else'));
+  assert.match(view(data, { query: '研究' }).output, /1 篇资料 · 1 组登记.*研究.md/u);
+  assert.match(view(data, { matchesTarget: () => false }).output, /跟踪状态未知/u);
+});
+
+test('untrusted extensions degrade locally without copying unsafe refs or replacing older data', async t => {
+  const { write, read } = await fixture(t);
+  const invalid = [{ next: 'constructor' }, { completed: 'x'.repeat(401) }, { remaining: '' },
+    { evidence: 'bad\ntext' }, { at: '2026-02-30T00:00:00Z' },
+    ...['Tasks/../SECRET.md', 'Notes/Sessions/.SECRET.md', 'Notes/Docs/SECRET.md',
+      'Tasks//SECRET.md', 'file:///SECRET.md', 'Tasks/SECRET.md#链接'].map(ref => ({ ref }))];
+  const badRows = [{ total: 0, tracked: 0 }, { tracked: 3 }, { tracked: -1 }, { tracked: 0.5 },
+    { at: 'invalid' }, { projects: [] }, { projects: ['Notes/Projects/../SECRET.md'] },
+    { target: 'Tasks/SECRET.md' }, { target: 'Notes/Docs/SECRET.md#标题' }];
+  await write({
+    items: invalid.map((change, i) => ({ ...item, id: i.toString(16).padStart(64, '0'), progress: { ...partial, ...change } })),
+    stats: undefined, tracking: [baseline, ...badRows.map(change => ({ ...baseline, ...change }))],
+  });
+  const data = await read();
+  assert.equal(data.status, 'available');
+  assert.equal(data.items.length, invalid.length);
+  assert.ok(data.items.every(entry => entry.progress === null));
+  assert.equal(data.tracking.length, 1);
+  assert.doesNotMatch(JSON.stringify(data), /SECRET/u);
+  assert.match(view(data).output, /部分来源登记无法读取.*本条进展无法读取/u);
+  for (const tracking of [null, [], Array(501).fill(baseline)]) {
+    await write({ tracking });
+    const output = view(await read()).output;
+    assert.match(output, /跟踪状态未知.*旧方案可能失效/u);
+    assert.doesNotMatch(output, /未登记 0/u);
+  }
+});
+
 test('governance is an independent, bounded projection with a safe fallback for older reports', async t => {
   const { write, read } = await fixture(t);
   await write();

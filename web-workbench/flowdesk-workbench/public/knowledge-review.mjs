@@ -62,6 +62,7 @@ const suggestions = { verify: '核实内容', ownership: '核对归属', referen
 
 export function governanceProjects(report) {
   const names = new Set();
+  for (const row of report.tracking ?? []) for (const card of row.projects) names.add(cardName(card));
   for (const scan of [report.governance, report.previousGovernance]) {
     if (!scan) continue;
     for (const row of scan.projects) names.add(row.project);
@@ -160,7 +161,32 @@ function groupCandidates(items) {
   return groups.values();
 }
 
+const nextSteps = {
+  edit: '修订资料',
+  evidence: '补充依据',
+  engineering: '工程处理',
+  decision: '确认决策',
+  follow_up: '后续跟进',
+};
+
+function renderProgress(article, item) {
+  const progress = item.progress;
+  if (progress === null) {
+    add(article, 'div', '本条进展无法读取，候选仍待核对。', 'wikiGap');
+    return;
+  }
+  if (!progress) return;
+  const details = add(article, 'details', '', 'wikiGovernance');
+  add(details, 'summary', '处理进展 · 仍待核对 · 下一步：' + nextSteps[progress.next]);
+  add(details, 'div', '已完成 · ' + progress.completed);
+  add(details, 'div', '待处理 · ' + progress.remaining);
+  if (progress.evidence) add(details, 'div', '核对依据 · ' + progress.evidence);
+  if (progress.ref) add(details, 'div', '关联记录 · ' + progress.ref, 'wikiMeta');
+  add(details, 'div', date(progress.at) + ' · 候选 ' + item.id.slice(0, 10) + '…', 'wikiMeta');
+}
+
 function renderReceipt(article, item, notify) {
+  renderProgress(article, item);
   const footer = add(article, 'div', '', 'wikiLine');
   const copy = add(footer, 'button', '复制核对指令');
   copy.type = 'button';
@@ -177,6 +203,39 @@ function renderReceipt(article, item, notify) {
   add(details, 'summary', '编号 ' + item.id.slice(0, 10) + '… · 查看范围');
   add(details, 'div', item.id);
   add(details, 'div', '复审范围 · ' + (item.projects ?? [item.project]).join('、'));
+}
+
+function cardName(path) {
+  return path.split('/').at(-1).slice(0, -3);
+}
+
+function renderTracking(section, report, actions) {
+  if (report.trackingIncomplete) add(section, 'div', '部分来源登记无法读取，对应状态未知。', 'wikiGap');
+  if (!report.tracking?.length) {
+    add(section, 'div', '本次报告未提供可用的来源登记，跟踪状态未知。', 'wikiMeta');
+    return;
+  }
+  const { project, members, query = '', matchesTarget } = actions;
+  const term = query.trim().toLowerCase();
+  const rows = report.tracking.filter(row =>
+    (!project || row.projects.some(card => cardName(card) === project || members?.includes(cardName(card))))
+    && (!matchesTarget || matchesTarget(row.target))
+    && (!term || [row.target, ...row.projects].join(' ').toLowerCase().includes(term)));
+  if (!rows.length) {
+    add(section, 'div', '当前筛选未列出来源登记，跟踪状态未知。', 'wikiMeta');
+    return;
+  }
+  const details = add(section, 'details', '', 'wikiGovernance');
+  const docs = new Set(rows.map(row => row.target));
+  add(details, 'summary', '来源跟踪 · ' + docs.size + ' 篇资料 · ' + rows.length + ' 组登记');
+  add(details, 'div', '各组单独统计登记时有基线的来源。基线不能证明内容正确或此后未变。未列出的范围状态未知。', 'wikiMeta');
+  for (const row of rows) {
+    const entry = add(details, 'div', '', 'wikiLine');
+    const status = row.tracked === 0 ? '未登记' : row.tracked < row.total ? '部分登记' : '已登记';
+    add(entry, 'strong', status + ' ' + row.tracked + '/' + row.total, row.tracked < row.total ? 'wikiGap' : 'wikiKind');
+    reference(entry, '资料', row.target, actions);
+    add(details, 'div', '范围 · ' + row.projects.join('、') + ' · 登记于 ' + date(row.at), 'wikiMeta');
+  }
 }
 
 function renderReport(section, report, actions) {
@@ -201,6 +260,7 @@ function renderReport(section, report, actions) {
     add(details, 'summary', '有 ' + gaps.length + ' 条来源缺口，展开核实');
     for (const gap of gaps) add(details, 'div', gap);
   }
+  renderTracking(section, report, actions);
   const { governance, previousGovernance } = report;
   if (governance === null) add(section, 'div', '最近的治理概况无法读取，请核对本机报告后刷新。', 'wikiGap');
   if (governance) renderGovernance(section, governance, actions);

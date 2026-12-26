@@ -1,4 +1,12 @@
 export interface ReviewItem {
+  progress?: {
+    at: string;
+    completed: string;
+    remaining: string;
+    next: 'edit' | 'evidence' | 'engineering' | 'decision' | 'follow_up';
+    evidence?: string;
+    ref?: string;
+  } | null;
   id: string;
   kind: 'update' | 'conflict' | 'add';
   project: string;
@@ -42,6 +50,8 @@ export type WikiReview = { status: 'missing' | 'unavailable'; items: [] } | {
   status: 'available';
   items: ReviewItem[];
   updatedAt: string;
+  tracking?: { target: string; projects: string[]; tracked: number; total: number; at: string }[];
+  trackingIncomplete?: boolean;
   truncated: boolean;
   gaps: string[];
   governance?: GovernanceReport | null;

@@ -81,6 +81,34 @@ function optionalImpact(value) {
   return { impact };
 }
 
+function optionalProgress(value) {
+  if (value === undefined) return {};
+  try {
+    const { at, completed, remaining, next, evidence, ref } = value;
+    check(['edit', 'evidence', 'engineering', 'decision', 'follow_up'].includes(next));
+    const progress = { at: date(at), completed: text(completed, 400), remaining: text(remaining, 400), next };
+    if (evidence !== undefined) progress.evidence = text(evidence, 400);
+    if (ref !== undefined) {
+      check(/^(?:Tasks|Notes\/Sessions)\/[^#|:]+\.md$/u.test(text(ref, 400))
+        && ref.split('/').every(part => part.trim() && !part.startsWith('.')));
+      progress.ref = ref;
+    }
+    return { progress };
+  } catch {
+    return { progress: null };
+  }
+}
+
+function trackingRow({ target, projects, tracked, total, at }) {
+  check(Array.isArray(projects) && projects.length > 0 && new Set(projects).size === projects.length);
+  check(Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(tracked) && tracked >= 0 && tracked <= total);
+  const cards = projects.map(card => {
+    check(reference(card).startsWith('Notes/Projects/') && !card.includes('#'));
+    return card;
+  });
+  return { target: reference(target, true), projects: cards, tracked, total, at: date(at) };
+}
+
 // This projection never returns arbitrary state fields, Markdown bodies or local absolute paths.
 function projectReport(report, vaultId) {
   check(report.schema === 'flowdesk-wiki-review/1' && report.vault_id === vaultId);
@@ -90,7 +118,7 @@ function projectReport(report, vaultId) {
   const result = {
     status: 'available', updatedAt: date(report.updated_at), truncated,
     gaps: gaps.map(gap => text(gap, 120)),
-    items: items.map(({ id, kind, project, projects, subjects, at, summary, evidence, target, sources, impact }) => {
+    items: items.map(({ id, kind, project, projects, subjects, at, summary, evidence, target, sources, impact, progress }) => {
       check(typeof id === 'string' && identifier.test(id) && ['update', 'conflict', 'add'].includes(kind)
         && Array.isArray(sources) && sources.length <= 8 && !/^[.]|[\\/]/u.test(text(project, 255)));
       if (projects !== undefined) {
@@ -109,10 +137,25 @@ function projectReport(report, vaultId) {
         ...(target !== undefined && { target: reference(target, true) }),
         sources: sources.map(ref => reference(ref)),
         ...optionalImpact(impact),
+        ...optionalProgress(progress),
       };
     }),
   };
   check(new Set(result.items.map(item => item.id)).size === items.length);
+  if (report.tracking !== undefined) {
+    const rows = report.tracking;
+    result.tracking = [];
+    if (!Array.isArray(rows) || rows.length > 500) result.trackingIncomplete = true;
+    else {
+      for (const row of rows) {
+        try {
+          result.tracking.push(trackingRow(row));
+        } catch {
+          result.trackingIncomplete = true;
+        }
+      }
+    }
+  }
   if (stats !== undefined) {
     const { open, applied, dismissed } = stats;
     check([open, applied, dismissed].every(n => Number.isSafeInteger(n) && n >= 0)
