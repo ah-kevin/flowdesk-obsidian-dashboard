@@ -39,6 +39,7 @@ const pages = {
   home: '知识首页',
   space: '项目空间',
   topics: '所有主题',
+  graph: '知识图谱',
   library: '资料库',
   history: '历史资料',
   review: '待核对',
@@ -74,6 +75,7 @@ const dates = (n) => `${label(n)} · ${prettyDate(n)}`;
 const notes = (rows) => list(rows, (n) => row(n, n.summary || dates(n)));
 
 const visitProject = (name) => ({ page: 'space', project: name });
+let graph;
 let library,
   state = routeFrom(location.search),
   selected = '',
@@ -160,7 +162,7 @@ function navPanel() {
     menu.push(library.projects.get(activeProject));
   left.innerHTML = `<a href="/" class="brand" title="返回 FlowDesk 工作台">${logo}<b>FlowDesk</b><span>知识库</span></a>
   ${button('search', ic('search', 16) + '<span>搜索知识</span><kbd>⌘ K</kbd>', 'finder')}
-  <div class="group">${nav({ page: 'home' }, 'home', '知识首页')}${nav({ page: 'topics' }, 'layers', '所有主题')}${nav({ page: 'library' }, 'stack', '资料库')}${nav({ page: 'review' }, 'flag', '待核对', reviewCounts(review.items, library.pending).total)}${nav({ page: 'history' }, 'archive', '历史资料')}</div>
+  <div class="group">${nav({ page: 'home' }, 'home', '知识首页')}${nav({ page: 'topics' }, 'layers', '所有主题')}${nav({ page: 'graph' }, 'graph', '知识图谱')}${nav({ page: 'library' }, 'stack', '资料库')}${nav({ page: 'review' }, 'flag', '待核对', reviewCounts(review.items, library.pending).total)}${nav({ page: 'history' }, 'archive', '历史资料')}</div>
   <div class="group"><div class="navlabel">${pageLink('projects', '项目空间')}</div>
   ${menu
     .map(
@@ -197,10 +199,14 @@ function top() {
   const here = n?.title || (state.page === 'space' ? state.project : pages[state.page]) || '来源资料';
   document.title = here + ' · FlowDesk';
   trail.push(`<b class="cut">${esc(here)}</b>`);
+  const graphLink = n || state.page === 'space' ? link(n
+    ? { page: 'graph', root: n.path, depth: '1', flags: n.historical ? 'history' : '' }
+    : { page: 'graph', project: state.project, mode: 'project' },
+    ic('graph') + '<span>图谱</span>', 'icon kg-shortcut', n ? '查看局部图谱' : '查看项目图谱') : '';
   bar.innerHTML = `<div class="icons">${button('left', ic('panel', 17) + '<span>导航</span>', 'icon navtoggle', '知识导航')}${button('back', ic('left'), 'icon', '后退').replace('<button ', '<button ' + (!history.state?.seq ? 'disabled ' : ''))}${button('next', ic('right'), 'icon', '前进').replace('<button ', '<button ' + (history.state?.seq >= previousPage ? 'disabled ' : ''))}</div>
     <div class="crumbs">${trail.join(ic('right', 12))}</div>
     <div class="icons">${icon('search', 'search', '搜索知识', '', 'tinysearch')}${n ? icon('save', 'mark', shortcuts.includes(n.path) ? '从本次快捷访问移除' : '加入本次快捷访问', n.path, shortcuts.includes(n.path) ? 'marked' : '') : ''}
-    ${icon('refresh', 'rotate', '刷新知识目录')}${icon('theme', document.documentElement.hasAttribute('data-dark') ? 'sun' : 'moon', '切换明暗主题')}
+    ${graphLink}${icon('refresh', 'rotate', '刷新知识目录')}${icon('theme', document.documentElement.hasAttribute('data-dark') ? 'sun' : 'moon', '切换明暗主题')}
     ${button('right', ic('rightPanel', 17) + '<span>关联</span>', 'icon paneltoggle vis', '知识关联')}</div>`;
 }
 function card(p, i) {
@@ -504,6 +510,9 @@ function renderNote(doc, n, restore) {
 }
 function render(restore = 0) {
   const gen = ++requestGeneration;
+  graph?.destroy();
+  graph = null;
+  desk.classList.remove('kg-wide');
   delete desk.dataset.drawer;
   selected = '';
   reading = null;
@@ -518,6 +527,25 @@ function render(restore = 0) {
     dataHealth?.status !== 'ok'
       ? `<div class="banner amber">${esc(dataHealth?.detail || '部分来源不可用，请核对范围。')}</div>`
       : '';
+  if (state.page === 'graph') {
+    main.innerHTML = empty('正在准备图谱…');
+    right.replaceChildren();
+    import('./knowledge-graph.mjs').then(({ mountGraph }) => {
+      if (gen !== requestGeneration) return;
+      graph = mountGraph({ main, right, desk, library, state, review, notify, sourceBadge,
+        pushGraph(route, snapshot) {
+          const seq = (history.state?.seq || 0) + 1;
+          previousPage = seq;
+          history.pushState({ seq, graph: snapshot }, '', toURL(route));
+          navPanel();
+          top();
+        },
+        changed() { navPanel(); top(); } });
+    }).catch(() => {
+      if (gen === requestGeneration) main.innerHTML = empty('图谱暂不可用，请刷新目录重试。') + pageLink('library', '打开资料库');
+    });
+    return;
+  }
   main.innerHTML = `<div class="paper">${sourceBadge}${state.page === 'note' ? (n ? '<p class="empty">正在读取原文…</p>' : recover('未在知识目录中找到这份资料。')) : indexPage()}</div>`;
   const slot = main.querySelector('#wiki-review');
   const scope = slot && projectScope();
@@ -554,6 +582,7 @@ function savePosition() {
   history.replaceState({ ...history.state, top: main.scrollTop, limit: offset }, '', location.href);
 }
 function navigate(route) {
+  graph?.rememberReading();
   clearTimeout(scrollTimer);
   savePosition();
   const seq = (history.state?.seq || 0) + 1;
@@ -565,6 +594,10 @@ function navigate(route) {
 }
 function switchDrawer(side) {
   const compact = innerWidth <= (side === 'left' ? 870 : 1000);
+  if (desk.classList.contains('kg-wide')) {
+    desk.classList.remove('kg-wide', 'no-' + side);
+    if (!compact) return;
+  }
   if (compact) {
     desk.classList.remove('no-' + side);
     if (desk.dataset.drawer === side) delete desk.dataset.drawer;
@@ -573,6 +606,8 @@ function switchDrawer(side) {
   top();
 }
 async function preview(b, ref) {
+  const restoring = b.dataset.restoring === 'true';
+  const previewTop = Number(b.dataset.previewTop) || 0;
   const box = b.closest('.railSource').querySelector('.sourceExcerpt');
   box.hidden = !box.hidden;
   b.setAttribute('aria-expanded', String(!box.hidden));
@@ -589,11 +624,13 @@ async function preview(b, ref) {
       div.innerHTML = html;
       return div;
     });
-    info.textContent = txt === null ? '未能唯一定位章节，请打开原文核对。' : txt || '本节暂无内容。';
+    const excerpt = b.closest('.kg-section') ? txt?.replace(/\n{3,}/gu, '\n\n') : txt;
+    info.textContent = txt === null ? '未能唯一定位章节，请打开原文核对。' : excerpt || '本节暂无内容。';
+    if (restoring) info.scrollTop = previewTop;
   } catch (e) {
     info.textContent = e.message;
   }
-  if (box.isConnected && !box.hidden) b.closest('.railSource').scrollIntoView({ block: 'nearest' });
+  if (!restoring && box.isConnected && !box.hidden) b.closest('.railSource').scrollIntoView({ block: 'nearest' });
 }
 function search() {
   const input = `<div class="line dialogHead"><h2 id="searchTitle">搜索知识</h2>${icon('closeModal', 'cross', '关闭')}</div>
@@ -645,6 +682,7 @@ function run(action, v, b) {
     case 'theme': {
       const dark = document.documentElement.toggleAttribute('data-dark');
       savePref('theme', dark ? 'dark' : 'light');
+      graph?.theme();
       top();
       break;
     }
@@ -759,6 +797,12 @@ function boot() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       delete desk.dataset.drawer;
+      desk.classList.remove('kg-wide');
+      return;
+    }
+    if (graph && e.key === '/' && !modal.open && !e.target.matches('input,textarea,select')) {
+      e.preventDefault();
+      main.querySelector('.kg-search input').focus();
       return;
     }
     if (
@@ -844,12 +888,16 @@ async function load(refresh = false) {
       const report = await request('/api/knowledge/review').catch(() => ({ status: 'unavailable', items: [] }));
       if (generation !== loadId) return;
       review = report;
+      graph?.setReview(report);
       if (state.page === 'review' || state.page === 'space') render(main.scrollTop);
       else navPanel();
     }
   } catch (error) {
     if (generation !== loadId) return;
     requestGeneration++;
+    graph?.destroy();
+    graph = null;
+    desk.classList.remove('kg-wide');
     left.replaceChildren();
     bar.replaceChildren();
     right.replaceChildren();
@@ -858,6 +906,6 @@ async function load(refresh = false) {
     main.innerHTML = `<div class="paper">${recover(error.message)}<a class="toolbtn" href="/">返回工作台</a></div>`;
   }
 }
-history.replaceState({ seq: 0 }, '', location.href);
+history.replaceState({ seq: 0, ...(state.page === 'graph' && { graph: history.state?.graph }) }, '', location.href);
 boot();
 void load();

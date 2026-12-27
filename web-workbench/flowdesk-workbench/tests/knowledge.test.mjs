@@ -29,6 +29,22 @@ async function fixture(t) {
   return { here, vault, note };
 }
 
+test('only resolved card body links get graph provenance, without changing the general link index', async t => {
+  const { vault, note } = await fixture(t);
+  const owner = 'Notes/Projects/Owner.md';
+  const other = 'Notes/Projects/Other.md';
+  await note(owner, '---\ntype: project\n---\n[[Current#Guide]] [[Current#Guide]] [[Missing]]');
+  await note(other, '---\ntype: project\n---\n# Scope');
+  await note(main, "---\nproject: '[[Owner]]'\n---\n# Guide\n[[Other#Scope]] [[Other#Nonexistent]] [[Policy]]");
+  await note(policy, 'Design');
+  const { documents } = await readKnowledgeIndex(vault);
+  const byPath = new Map(documents.map(doc => [doc.path, doc]));
+  assert.deepEqual(byPath.get(owner).bodyLinks, [main + '#Guide']);
+  assert.deepEqual(byPath.get(main).bodyLinks, [other + '#Scope']);
+  assert.deepEqual(new Set(byPath.get(main).links), new Set([other + '#Scope', policy, owner]));
+  assert.equal(byPath.get(other).bodyLinks, undefined);
+});
+
 test('indexes recursive knowledge and actual relations while keeping unavailable notes out', async (t) => {
   const { here, vault, note } = await fixture(t);
   await note(
@@ -262,6 +278,13 @@ test(
       '/knowledge-model.mjs',
       '/knowledge-icons.mjs',
       '/knowledge-panel.mjs',
+      '/knowledge-graph.mjs',
+      '/knowledge-graph-model.mjs',
+      '/knowledge-graph-scene.mjs',
+      '/knowledge-graph-layout.mjs',
+      '/knowledge-graph-labels.mjs',
+      '/knowledge-graph-labels.css',
+      '/knowledge-graph.css',
     ]) {
       assert.equal((await get(path, { headers: { cookie: guestCookie } })).status, 401);
     }
@@ -269,6 +292,14 @@ test(
     assert.equal(pair.status, 200);
     const cookie = pair.headers.get('set-cookie').split(';', 1)[0];
     const headers = { cookie, 'sec-fetch-site': 'same-origin' };
+    for (const asset of ['knowledge-graph.mjs', 'knowledge-graph-layout.mjs', 'knowledge-graph-scene.mjs',
+      'knowledge-graph-labels.mjs', 'knowledge-graph-labels.css',
+      'knowledge-graph-model.mjs', 'knowledge-graph.css']) {
+      const result = await get('/' + asset, { headers });
+      assert.equal(result.status, 200);
+      assert.match(result.headers.get('content-type'), asset.endsWith('.css') ? /text\/css/ : /javascript/);
+      assert.equal((await get('/' + asset, { headers: { ...headers, 'sec-fetch-site': 'cross-site' } })).status, 403);
+    }
     for (const path of ['/api/knowledge?refresh=1', '/api/knowledge/review', detailRoute, '/knowledge']) {
       assert.equal(
         (await get(path, { headers: { ...headers, 'sec-fetch-site': 'cross-site' } })).status,

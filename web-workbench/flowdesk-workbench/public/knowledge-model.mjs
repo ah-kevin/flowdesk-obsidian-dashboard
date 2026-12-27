@@ -178,6 +178,7 @@ function sectionText(doc, heading, extract) {
     .trim();
   return text.length > 1200 ? text.slice(0, 1200) + '…' : text;
 }
+const graphFields = ['mode', 'root', 'node', 'depth', 'flags', 'hide'];
 function toURL(route) {
   const params = new URLSearchParams();
   if (route.path) params.set('path', route.path);
@@ -186,6 +187,9 @@ function toURL(route) {
     if (route[k]) params.set(k, route[k]);
   }
   if (route.page === 'space' && route.combined) params.set('scope', 'combined');
+  if (route.page === 'graph') {
+    for (const k of graphFields) if (route[k]) params.set(k, route[k]);
+  }
   const qs = params.toString();
   return '/knowledge' + (qs ? '?' + qs : '');
 }
@@ -195,13 +199,14 @@ function routeFrom(query) {
   const view = args.get('view');
   const page = path
     ? 'note'
-    : ['topics', 'library', 'review', 'saved', 'projects', 'space', 'history'].includes(view)
+    : ['topics', 'library', 'review', 'saved', 'projects', 'space', 'history', 'graph'].includes(view)
       ? view
       : 'home';
   return {
     page,
     path,
     ...(page === 'space' && args.get('scope') === 'combined' && { combined: true }),
+    ...(page === 'graph' && Object.fromEntries(graphFields.map(k => [k, args.get(k) || '']))),
     ...Object.fromEntries(
       ['project', 'heading', 'category', 'query', 'tag'].map((k) => [k, args.get(k) || ''])
     ),

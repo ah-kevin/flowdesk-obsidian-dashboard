@@ -283,6 +283,7 @@ function projectedReferences(entry, index, complete) {
   const { document, references, relationRefs, reviewState } = entry;
   const { path } = document;
   const links = new Set();
+  const bodyLinks = new Set();
   const findings = new Map();
   function report(key, finding) {
     if (!finding || document.historical) return;
@@ -291,7 +292,7 @@ function projectedReferences(entry, index, complete) {
   if (reviewState === 'needs_review') report('flag', {
     kind: 'review', reason: document.reviewReason || '已标记待核对',
   });
-  function resolve(ref, field) {
+  function resolve(ref, field, fromBody = false) {
     if (!ref.target || externalTarget.test(ref.target)) return [];
     const result = resolveReference(ref, path, index);
     if (!result) {
@@ -308,15 +309,22 @@ function projectedReferences(entry, index, complete) {
       if (reason) report(field + ':' + reference, { kind: 'reference', reason, target: reference });
     }
     links.add(reference);
+    // Only card-related links need provenance: ordinary document links already
+    // have explicit relation fields and project properties point to cards.
+    if (fromBody && (document.kind === 'project' || result.path.startsWith('Notes/Projects/'))) {
+      bodyLinks.add(reference);
+    }
     return [reference];
   }
   const relations = Object.fromEntries(
     relationRefs.map(([field, refs]) => [field, [...new Set(refs.flatMap((ref) => resolve(ref, field)))]])
   );
-  for (const ref of references) resolve(ref);
+  for (const ref of references) resolve(ref, undefined, true);
+  for (const ref of entry.projectRefs) resolve(ref);
   const details = [...findings.values()];
   const warnings = [...new Set(details.filter(f => f.kind !== 'unverified').map(f => f.reason))];
-  return { ...document, ...relations, links: [...links], warnings, findings: details };
+  return { ...document, ...relations, links: [...links], warnings, findings: details,
+    ...(bodyLinks.size && { bodyLinks: [...bodyLinks] }) };
 }
 
 // Project relationships are explicit frontmatter only. Never infer members from body links.
@@ -466,8 +474,9 @@ export async function readKnowledgeIndex(vault, previous) {
           ...projectMetadata(note, document, parsed),
           stats: checked.stats,
           headings: parsed.headings,
-          references: [...parsed.references.map(ref => ref.line
-            ? { ...ref, line: ref.line + (note.headerLines ?? 0) } : ref), ...projects],
+          references: parsed.references.map(ref => ref.line
+            ? { ...ref, line: ref.line + (note.headerLines ?? 0) } : ref),
+          projectRefs: projects,
           relationRefs,
           reviewState: note.metadata.review_state,
         };
