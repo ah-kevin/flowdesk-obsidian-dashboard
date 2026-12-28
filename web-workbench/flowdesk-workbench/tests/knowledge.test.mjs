@@ -116,6 +116,7 @@ supersedes: ['[[Notes/Research/Archive/Previous]]']
     pinned: true,
     historical: false,
     topic: true,
+    sourceCount: 2,
     sources: [archived + '#旧记录'],
     related: [policy + '#Relevant'],
     supersedes: [archived],
@@ -422,6 +423,22 @@ test('empty libraries, renamed notes, repeated card basenames and unresolved sou
   assert.equal(buildLibrary(catalog.documents).pending.length, 0);
 });
 
+test('coverage counts declarations separately from navigable references on both hosts', async t => {
+  const { vault, note } = await fixture(t);
+  const { createKnowledgeHealthReader } = await import('../knowledge.mjs');
+  const native = createKnowledgeHealthReader();
+  for (const [field, expected] of [
+    ['', 0], ['sources: []', 0], ['sources: "[[Missing]]"', 1],
+    ['sources: ["https://example.org", "[[Missing]]"]', 2], ['sources: [false]', null],
+  ]) {
+    await note(main, '---\ntype: wiki-topic\n' + field + '\n---\n正文');
+    const web = (await readKnowledgeIndex(vault)).documents.find(doc => doc.path === main);
+    assert.deepEqual(web.sources, []);
+    assert.equal(web.sourceCount, expected);
+    assert.equal((await native(vault)).documents.find(doc => doc.path === main).sourceCount, expected);
+  }
+});
+
 test('the native and Web readers agree on review buckets and do not promote unavailable evidence', async t => {
   const {vault, note} = await fixture(t);
   const {createKnowledgeHealthReader} = await import('../knowledge.mjs');
@@ -450,7 +467,7 @@ related: ['[[Notes/Sessions/Case]]', '[[Tasks/One]]', '[[Notes/Dashboards/Weekly
     const web = await readKnowledgeIndex(vault);
     const desktop = await native(vault);
     const library = buildLibrary(web.documents);
-    const fromWeb = library.pending.map(n => ({ path: n.path, findings: n.findings, projects: library.members(n) }));
+    const fromWeb = library.pending.map(n => ({ path: n.path, findings: n.findings, projects: library.members(n), sourceCount: n.sourceCount }));
     assert.deepEqual(desktop.documents.filter(d => d.findings.length), fromWeb);
     assert.deepEqual(reviewCounts(items, fromWeb), expected);
     assert.doesNotMatch(JSON.stringify(fromWeb), /PRIVATE_NAME|PRIVATE_TASK_BODY|Tasks\/Source/);

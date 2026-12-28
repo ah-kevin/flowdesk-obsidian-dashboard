@@ -12,6 +12,6 @@ export interface Portfolio {
 export interface KnowledgeHealth {
   portfolios: Portfolio[];
   source: { status: 'ok' | 'degraded' | 'unavailable'; detail?: string };
-  documents: Array<{ path: string; projects: string[]; findings: ReviewFinding[] }>;
+  documents: Array<{ path: string; sourceCount: number | null; projects: string[]; findings: ReviewFinding[] }>;
 }
 export function createKnowledgeHealthReader(): (vault: string) => Promise<KnowledgeHealth>;

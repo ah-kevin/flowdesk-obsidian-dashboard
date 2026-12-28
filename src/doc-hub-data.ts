@@ -19,6 +19,7 @@ export interface DocHubDoc {
   historical?: boolean;
   topics?: string[];
   guide?: boolean;
+  sourceCount?: number | null;
   reviewReason?: string;
   mtime: number;
   pinned: boolean;

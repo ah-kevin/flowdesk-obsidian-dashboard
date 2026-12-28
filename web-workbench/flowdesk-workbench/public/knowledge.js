@@ -1,4 +1,4 @@
-import { portfolioLabel, portfolioView, governanceProjects, reviewItems, reviewCounts, renderReview } from './knowledge-review.mjs';
+import { sourceCoverage, portfolioLabel, portfolioView, governanceProjects, reviewItems, reviewCounts, renderReview } from './knowledge-review.mjs';
 import { ic, logo, cover } from './knowledge-icons.mjs';
 import {
   buildLibrary,
@@ -72,7 +72,8 @@ const empty = (message) => `<div class="empty">${esc(message)}</div>`;
 const list = (items, render, nothing = '当前范围内没有对应资料。') =>
   items.length ? `<div class="list">${items.map((n) => render(n)).join('')}</div>` : empty(nothing);
 const dates = (n) => `${label(n)} · ${prettyDate(n)}`;
-const notes = (rows) => list(rows, (n) => row(n, n.summary || dates(n)));
+const notes = (rows) => list(rows, (n) => row(n, n.summary || dates(n),
+  n.topic && !n.historical ? sourceCoverage(review, n.path, n.sourceCount).summary : ''));
 
 const visitProject = (name) => ({ page: 'space', project: name });
 let graph;
@@ -456,12 +457,22 @@ function reviewPane(n) {
     ${sources || '<p>未找到可直接定位的依据。请查看下方正文和笔记引用。</p>'}
     <div class="line"><small>此处只读，查看原文不会改变核对状态。</small>${open(n.path, '回到阅读', 'textLink')}</div></section>`;
 }
+function coverageInfo(n) {
+  const { summary, details } = sourceCoverage(review, n.path, n.sourceCount);
+  if (!details.length) return esc(summary);
+  return `<details><summary>${esc(summary)}</summary>
+    ${details.map(text => '<div>' + esc(text) + '</div>').join('')}
+    登记只反映复审时的范围。来源或内容可能已变，请按原组复核。</details>`;
+}
+
 function readPane(doc, n) {
   const intro = doc.headings[0]?.level === 1 ? doc.headings[0] : null;
   const html = `<div class="line gap wrap">${tag(label(n), tone(n))}${stateTag(n)}
    <span class="quiettxt">修改于 ${prettyDate(n)}</span>${button('copy', ic('link', 13) + '复制引用', 'bare')}</div>
    ${intro ? '' : `<h1 class="readTitle">${esc(n.title)}</h1>`}
    <div class="sourcepath">${ic('file', 14)}<span>${esc(n.path)}</span></div>
+   ${!n.historical && n.kind !== 'project' && (n.topic || n.sourceCount !== 0)
+     ? `<div id="source-coverage" class="quiettxt">${coverageInfo(n)}</div>` : ''}
    ${state.category === 'review' ? reviewPane(n) : noteWarning(n)}
    ${library.members(n).length ? projectLinks(library.members(n)) : ''}
    <article class="reading"><div class="markdown">${doc.html}</div></article>
@@ -890,7 +901,16 @@ async function load(refresh = false) {
       review = report;
       graph?.setReview(report);
       if (state.page === 'review' || state.page === 'space') render(main.scrollTop);
-      else navPanel();
+      else {
+        navPanel();
+        // Update late reports without refetching the note or disturbing selection.
+        const info = main.querySelector('#source-coverage');
+        if (info && state.page === 'note' && library.records.has(state.path)) info.innerHTML = coverageInfo(library.records.get(state.path));
+        for (const node of main.querySelectorAll('[data-note] [data-coverage]')) {
+          const note = library.records.get(node.closest('[data-note]').dataset.note);
+          if (note) node.textContent = sourceCoverage(review, note.path, note.sourceCount).summary;
+        }
+      }
     }
   } catch (error) {
     if (generation !== loadId) return;

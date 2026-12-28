@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkedReviewPath, readWikiReview } from '../wiki-review.mjs';
-import { governanceProjects, renderReview, reviewBucket, reviewCounts, reviewItems, reviewPrompt } from '../public/knowledge-review.mjs';
+import { sourceCoverage, governanceProjects, renderReview, reviewBucket, reviewCounts, reviewItems, reviewPrompt } from '../public/knowledge-review.mjs';
 
 const at = '2026-01-02T12:00:00.123456Z';
 const target = 'Notes/Docs/方案.md';
@@ -192,6 +192,27 @@ test('progress belongs to the original receipt, never closes it, follows no ref 
     await write({ items: [{ ...item, progress: { ...partial, next, ref: 'Notes/Sessions/后续.md' } }] });
     assert.equal((await read()).items[0].progress.next, next);
   }
+});
+
+test('guide coverage labels only explicit snapshots and never adds groups or infers a missing baseline', () => {
+  const report = { status: 'available', tracking: [baseline] };
+  const summary = (count, changes) => sourceCoverage({ ...report, ...changes }, target, count).summary;
+  assert.match(summary(2), /复审时部分登记 1\/2/u);
+  assert.match(summary(2, { tracking: [{ ...baseline, tracked: 0 }] }), /复审时未跟踪 0\/2/u);
+  assert.match(summary(2, { tracking: [{ ...baseline, tracked: 2 }] }), /复审时已登记 2\/2/u);
+  assert.match(summary(0), /未声明来源.*需复核/u);
+  assert.match(summary(3), /数量不符.*需复核/u);
+  assert.match(summary(null), /未知/u);
+  for (const changes of [{ status: 'remote' }, { tracking: undefined }, { tracking: [] },
+    { tracking: [{ ...baseline, target: 'Notes/Docs/Else.md' }] }]) {
+    assert.equal(summary(0, changes), '未声明来源');
+    assert.match(summary(2, changes), /跟踪状态未知/u);
+  }
+  const result = sourceCoverage({ ...report, truncated: true,
+    tracking: [baseline, { ...baseline, projects: [item.projects[1]], tracked: 2 }] }, target, 2);
+  assert.match(result.summary, /2 组.*未覆盖.*报告不完整/u);
+  assert.match(result.details[0], /Alpha、Beta.*1\/2/u);
+  assert.match(result.details[1], /Beta.*2\/2/u);
 });
 
 test('tracking keeps separate scopes per target without counting a baseline as a finding', async t => {

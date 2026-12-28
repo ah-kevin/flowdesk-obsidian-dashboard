@@ -53,8 +53,8 @@ function noteWarning(n) {
     ? `<div class="banner amber smallBanner">${ic('flag')}<div>${notices.map((t) => `<div>${esc(t)}</div>`).join('')}</div></div>`
     : '';
 }
-function row(n, description = '') {
-  return `<div class="item ${n.topic ? 'topitem' : 'filerow'}" data-note="${esc(n.path)}">${open(n.path, `<span class="${n.topic ? 'boxicon' : 'fileicon'} ${tone(n)}">${ic(glyph(n), n.topic ? 19 : 16)}</span><span class="itembody"><b>${esc(n.title)}</b><small>${esc(description || n.summary || n.path)}</small></span>${stateTag(n)}<span class="sourceName">${esc(n.projects[0] || label(n))}${n.projects.length > 1 ? ' +' + (n.projects.length - 1) : ''}</span>`, 'rowbutton', n.path)}${icon('select', 'rightPanel', '查看关联 · ' + n.title, n.path, 'pick')}</div>`;
+function row(n, description = '', coverage = '') {
+  return `<div class="item ${n.topic ? 'topitem' : 'filerow'}" data-note="${esc(n.path)}">${open(n.path, `<span class="${n.topic ? 'boxicon' : 'fileicon'} ${tone(n)}">${ic(glyph(n), n.topic ? 19 : 16)}</span><span class="itembody"><b>${esc(n.title)}</b><small>${esc(description || n.summary || n.path)}</small>${coverage ? '<small data-coverage>' + esc(coverage) + '</small>' : ''}</span>${stateTag(n)}<span class="sourceName">${esc(n.projects[0] || label(n))}${n.projects.length > 1 ? ' +' + (n.projects.length - 1) : ''}</span>`, 'rowbutton', n.path)}${icon('select', 'rightPanel', '查看关联 · ' + n.title, n.path, 'pick')}</div>`;
 }
 function brief(n, summary = true, end = '') {
   return open(

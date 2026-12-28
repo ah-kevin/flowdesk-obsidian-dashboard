@@ -1192,6 +1192,16 @@ kbd {
   color: var(--sub);
   margin: 0 0 21px;
 }
+#source-coverage {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#source-coverage summary {
+  cursor: pointer;
+}
+.itembody small[data-coverage] {
+  white-space: normal;
+}
 .sourcepath span {
   overflow-wrap: anywhere;
 }

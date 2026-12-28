@@ -13,6 +13,11 @@ export interface ReviewDocument {
   findings: ReviewFinding[];
 }
 
+export function sourceCoverage(report: WikiReview, path: string, count?: number | null): {
+  summary: string;
+  details: string[];
+};
+
 export function reviewBucket(findings: readonly ReviewFinding[]): ReviewFinding['kind'] | undefined;
 export function reviewCounts(items: readonly ReviewItem[], documents: readonly Pick<ReviewDocument, 'findings'>[]): {
   review: number;

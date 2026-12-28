@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'util';
 import { FileSystemAdapter, ItemView, Notice, TFile, TFolder, Workspace, WorkspaceLeaf, setIcon } from 'obsidian';
 import { checkedReviewPath, readWikiReview, type ReviewItem, type WikiReview } from '../web-workbench/flowdesk-workbench/wiki-review.mjs';
-import { portfolioLabel, portfolioView, governanceProjects, renderReview, reviewCounts, reviewItems, type ReviewFinding } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
+import { sourceCoverage, portfolioLabel, portfolioView, governanceProjects, renderReview, reviewCounts, reviewItems, type ReviewFinding } from '../web-workbench/flowdesk-workbench/public/knowledge-review.mjs';
 import { createKnowledgeHealthReader, type Portfolio } from '../web-workbench/flowdesk-workbench/knowledge.mjs';
 import { readingLocation } from './knowledge-reader';
 import { projectBacklinks } from './knowledge-links';
@@ -180,6 +180,7 @@ export class DocHubView extends ItemView {
       if (!entry) continue;
       // Use the same declared owner/backlink decision when filtering a review.
       doc.projects = entry.projects;
+      doc.sourceCount = entry.sourceCount;
       if (entry.findings.length) warnings.set(doc.path, entry.findings);
     }
     const projectSummaries = new Map<string, string>();
@@ -966,6 +967,11 @@ export class DocHubView extends ItemView {
       if (mode === 'review') {
         copy.createSpan({ cls: 'fd-knowledge-note', text: doc.reviewedAt === null ? '尚未回看' : '上次回看 ' + formatLocalDate(new Date(doc.reviewedAt)) });
       } else if (mode !== 'brief' && doc.summary) copy.createSpan({ cls: 'fd-knowledge-note', text: doc.summary });
+      if (doc.guide && !isHidden(doc) && mode !== 'brief') {
+        const coverage = sourceCoverage(this.review, doc.path, doc.sourceCount);
+        const status = copy.createSpan({ cls: 'fd-knowledge-note is-coverage', text: coverage.summary });
+        if (coverage.details.length) status.title = coverage.details.join('\n') + '\n登记仅反映复审时的情况。';
+      }
       const details = [
         isHidden(doc) ? '历史' : '', doc.status,
         mode === 'topic' && !doc.guide || mode === 'library' || mode === 'review' ? DOC_HUB_KIND_LABELS[doc.kind] : '',

@@ -209,6 +209,30 @@ function cardName(path) {
   return path.split('/').at(-1).slice(0, -3);
 }
 
+// Keep each historical coverage ratio in its original review scope.
+export function sourceCoverage(report, path, count) {
+  const target = path.normalize('NFC');
+  const rows = report.status === 'available'
+    ? report.tracking?.filter(row => row.target.normalize('NFC') === target) ?? [] : [];
+  const labels = rows.map(({ tracked, total }) => {
+    const status = tracked === 0 ? '未跟踪' : tracked < total ? '部分登记' : '已登记';
+    return status + ' ' + tracked + '/' + total;
+  });
+  const details = rows.map((row, index) =>
+    row.projects.map(card => card.slice('Notes/Projects/'.length, -3)).join('、') + ' · ' + date(row.at) + ' · ' + labels[index]);
+  let summary;
+  if (count == null) summary = '来源声明待核 · 跟踪状态未知';
+  else if (count === 0) summary = '未声明来源' + (rows.length ? ' · 有历史登记，需复核' : '');
+  else if (report.status === 'loading') summary = '正在读取来源登记…';
+  else if (!rows.length) summary = '声明 ' + count + ' 项来源 · 跟踪状态未知';
+  else if (rows.some(row => row.total !== count)) summary = '声明 ' + count + ' 项来源 · 与复审数量不符，需复核';
+  else if (rows.length === 1) summary = '来源跟踪 · 复审时' + labels[0];
+  else summary = '来源跟踪 · 复审时 ' + rows.length + ' 组' +
+    (rows.some(row => row.tracked < row.total) ? '，有未覆盖来源' : '，所列各组已登记');
+  if (rows.length && (report.truncated || report.trackingIncomplete)) summary += ' · 报告不完整';
+  return { summary, details };
+}
+
 function renderTracking(section, report, actions) {
   if (report.trackingIncomplete) add(section, 'div', '部分来源登记无法读取，对应状态未知。', 'wikiGap');
   if (!report.tracking?.length) {

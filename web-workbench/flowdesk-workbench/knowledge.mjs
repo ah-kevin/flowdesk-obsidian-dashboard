@@ -129,6 +129,13 @@ function projectNames(metadata) {
   ];
 }
 
+// Count declarations before resolving links: missing and external sources still count.
+function declaredSources(value) {
+  if (value == null) return 0;
+  const entries = Array.isArray(value) ? value : [value];
+  return entries.every(entry => typeof entry === 'string' && entry.trim()) ? entries.length : null;
+}
+
 function noteRecord(path, { metadata, mtime, revision }, parsed) {
   const title = stringValue(metadata.title) || posix.basename(path, '.md');
   const kind = kindFor(path);
@@ -162,6 +169,7 @@ function noteRecord(path, { metadata, mtime, revision }, parsed) {
     tags,
     projects: projectNames(metadata),
     pinned: metadata.pinned === true,
+    sourceCount: declaredSources(metadata.sources),
     topic: kind === 'doc' && (metadata.type === 'wiki-topic' || metadata.wiki_topic === true),
     summary:
       shortText(stringValue(metadata.summary) || stringValue(metadata.description) || parsed.summary, 200) ||
@@ -433,7 +441,7 @@ export function createKnowledgeHealthReader() {
       source: catalog.source,
       portfolios: catalog.documents.flatMap(doc => doc.portfolio ?? []),
       documents: library.current.map(note => ({
-        path: note.path, projects: library.members(note), findings: note.findings,
+        path: note.path, projects: library.members(note), findings: note.findings, sourceCount: note.sourceCount,
       })),
     };
   };
